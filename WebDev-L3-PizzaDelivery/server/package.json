@@ -6,8 +6,10 @@
   "scripts": {
     "test": "node --test",
     "dev": "nodemon index.js",
-    "start": "node index.js",
-    "seed": "node seed/seedData.js"
+    "seed": "node seed/seedData.js",
+    "seed:admin": "node seed/createAdmin.js",
+    "prestart": "npm run seed && npm run seed:admin",
+    "start": "node index.js"
   },
   "keywords": [],
   "author": "",
