@@ -1,5 +1,78 @@
 const XPAY_API_URL = "https://api.xpay.app";
 
+class XPayApiError extends Error {
+  constructor(message, { status, code, type } = {}) {
+    super(message);
+    this.name = "XPayApiError";
+    this.status = status;
+    this.code = code;
+    this.type = type;
+  }
+}
+
+function validateSessionId(sessionId) {
+  if (typeof sessionId !== "string" || !sessionId.trim()) {
+    throw new Error("XPay checkout session ID is required");
+  }
+  return sessionId.trim();
+}
+
+function sanitizeErrorText(value) {
+  return String(value || "")
+    .replace(/Bearer\s+\S+/gi, "Bearer [redacted]")
+    .replace(/sk_(?:test|live)_\S+/gi, "[redacted]")
+    .slice(0, 500);
+}
+
+async function readXPayResponse(response, operation) {
+  const text = await response.text();
+  let data;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    if (response.ok) {
+      throw new Error(`XPay ${operation} returned an invalid response body`);
+    }
+    data = null;
+  }
+
+  if (!response.ok) {
+    const detail = data?.error?.message || data?.message || data?.error || text;
+    const safeDetail = sanitizeErrorText(
+      typeof detail === "string" ? detail : JSON.stringify(detail),
+    );
+    throw new XPayApiError(
+      `XPay ${operation} failed (${response.status})${safeDetail ? `: ${safeDetail}` : ""}`,
+      {
+        status: response.status,
+        code: data?.error?.code || data?.code,
+        type: data?.error?.type || data?.type,
+      },
+    );
+  }
+
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    throw new Error(`XPay ${operation} returned an invalid response body`);
+  }
+  return data;
+}
+
+function validateCheckoutSession(session, requestedId) {
+  if (!session || typeof session !== "object" || typeof session.id !== "string") {
+    throw new Error("XPay returned an invalid checkout session");
+  }
+  if (session.id !== requestedId) {
+    throw new Error("XPay response did not match the requested session");
+  }
+  if (!["open", "complete", "expired"].includes(session.status)) {
+    throw new Error("XPay returned an unknown checkout session status");
+  }
+  if (!["paid", "unpaid", "no_payment_required"].includes(session.paymentStatus)) {
+    throw new Error("XPay returned an unknown checkout payment status");
+  }
+  return session;
+}
+
 function getXPaySecretKey() {
   const secretKey = process.env.XPAY_SECRET_KEY;
 
@@ -162,35 +235,52 @@ async function createCheckoutSession({ order, user }) {
 }
 
 async function expireCheckoutSession(sessionId) {
-  if (!sessionId) {
-    throw new Error("XPay checkout session ID is required");
-  }
+  sessionId = validateSessionId(sessionId);
 
   const secretKey = getXPaySecretKey();
 
-  const response = await fetch(
-    `${XPAY_API_URL}/checkout/sessions/${encodeURIComponent(sessionId)}/expire`,
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${secretKey}`,
-        "Content-Type": "application/json",
+  let response;
+  try {
+    response = await fetch(
+      `${XPAY_API_URL}/checkout/sessions/${encodeURIComponent(sessionId)}/expire`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${secretKey}`,
+          "Content-Type": "application/json",
+        },
       },
-    },
-  );
-
-  if (!response.ok) {
-    const errorText = await response.text();
-
-    throw new Error(
-      `XPay session expiration failed (${response.status}): ${errorText}`,
     );
+  } catch (error) {
+    throw new Error(`XPay expiration network error: ${sanitizeErrorText(error.message)}`);
   }
 
-  return true;
+  const data = await readXPayResponse(response, "session expiration");
+  return validateCheckoutSession(data, sessionId);
+}
+
+async function retrieveCheckoutSession(sessionId) {
+  sessionId = validateSessionId(sessionId);
+  const secretKey = getXPaySecretKey();
+  let response;
+  try {
+    response = await fetch(
+      `${XPAY_API_URL}/checkout/sessions/${encodeURIComponent(sessionId)}`,
+      {
+        method: "GET",
+        headers: { Authorization: `Bearer ${secretKey}` },
+      },
+    );
+  } catch (error) {
+    throw new Error(`XPay retrieval network error: ${sanitizeErrorText(error.message)}`);
+  }
+  const data = await readXPayResponse(response, "session retrieval");
+  return validateCheckoutSession(data, sessionId);
 }
 
 module.exports = {
   createCheckoutSession,
   expireCheckoutSession,
+  retrieveCheckoutSession,
+  XPayApiError,
 };

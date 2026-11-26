@@ -5,6 +5,8 @@ const PizzaSize = require("../models/PizzaSize");
 const Topping = require("../models/Topping");
 const AppError = require("../utils/AppError");
 
+const NO_CHEESE_ID = "__no_cheese__";
+
 // Get all available Pizza Builder options
 async function getPizzaBuilderOptions(req, res, next) {
   try {
@@ -85,6 +87,7 @@ async function calculatePizzaPrice(req, res, next) {
       cheeseId,
       vegetableIds = [],
     } = req.body;
+    const noCheese = cheeseId === NO_CHEESE_ID;
 
     // 2. Validate required fields
     if (
@@ -108,7 +111,7 @@ async function calculatePizzaPrice(req, res, next) {
       sizeId,
       baseId,
       sauceId,
-      cheeseId,
+      ...(!noCheese ? [cheeseId] : []),
     ];
 
     if (
@@ -159,7 +162,7 @@ async function calculatePizzaPrice(req, res, next) {
     const allIngredientIds = [
       baseId,
       sauceId,
-      cheeseId,
+      ...(!noCheese ? [cheeseId] : []),
       ...vegetableIds,
     ];
 
@@ -220,7 +223,9 @@ async function calculatePizzaPrice(req, res, next) {
 
     const base = ingredientsMap.get(baseId);
     const sauce = ingredientsMap.get(sauceId);
-    const cheese = ingredientsMap.get(cheeseId);
+    const cheese = noCheese
+      ? null
+      : ingredientsMap.get(cheeseId);
 
     const vegetables = vegetableIds.map((id) =>
       ingredientsMap.get(id),
@@ -231,8 +236,8 @@ async function calculatePizzaPrice(req, res, next) {
       base.category !== "base" ||
       !sauce ||
       sauce.category !== "sauce" ||
-      !cheese ||
-      cheese.category !== "cheese"
+      (!noCheese &&
+        (!cheese || cheese.category !== "cheese"))
     ) {
       return next(
         new AppError(
@@ -290,6 +295,7 @@ async function calculatePizzaPrice(req, res, next) {
           id: pizza._id,
           name: pizza.name,
           basePrice: pizza.basePrice,
+          image: pizza.image,
         },
 
         size: {
@@ -311,9 +317,9 @@ async function calculatePizzaPrice(req, res, next) {
         },
 
         cheese: {
-          id: cheese._id,
-          name: cheese.name,
-          price: cheese.price,
+          id: noCheese ? NO_CHEESE_ID : cheese._id,
+          name: noCheese ? "No Cheese" : cheese.name,
+          price: noCheese ? 0 : cheese.price,
         },
 
         vegetables: vegetables.map((vegetable) => ({

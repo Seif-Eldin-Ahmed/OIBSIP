@@ -6,6 +6,7 @@ const {
   getToppingById,
   updateTopping,
   deactivateTopping,
+  permanentlyDeleteTopping,
   updateToppingStock,
   getLowStockToppings,
 } = require("../controllers/toppingController");
@@ -37,6 +38,9 @@ router.patch("/:id", updateTopping);
 
 // Manually update stock
 router.patch("/:id/stock", updateToppingStock);
+
+// Permanently remove an ingredient that is not referenced by any order.
+router.delete("/:id/permanent", permanentlyDeleteTopping);
 
 // Deactivate topping
 router.delete("/:id", deactivateTopping);

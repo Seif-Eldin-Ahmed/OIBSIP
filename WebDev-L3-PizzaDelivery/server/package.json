@@ -8,7 +8,6 @@
     "dev": "nodemon index.js",
     "seed": "node seed/seedData.js",
     "seed:admin": "node seed/createAdmin.js",
-    "prestart": "npm run seed && npm run seed:admin",
     "start": "node index.js"
   },
   "keywords": [],

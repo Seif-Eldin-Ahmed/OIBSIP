@@ -108,7 +108,7 @@ const orderItemSchema = new mongoose.Schema({
 
   cheese: {
     type: ingredientSchema,
-    required: true,
+    default: null,
   },
 
   vegetables: {
@@ -193,7 +193,7 @@ orderItemSchema.pre("validate", function () {
     ) &&
     this.base?.category === "base" &&
     this.sauce?.category === "sauce" &&
-    this.cheese?.category === "cheese"
+    (!this.cheese || this.cheese.category === "cheese")
   ) {
     const ingredientsTotal = ingredients.reduce(
       (total, ingredient) => total + ingredient.subtotal,
@@ -271,6 +271,71 @@ const deliveryAddressSchema = new mongoose.Schema(
   },
 );
 
+// XPay Session Cancellation Schema
+const xpayCancellationSchema = new mongoose.Schema(
+  {
+    status: {
+      type: String,
+      enum: [
+        "not_requested",
+        "pending",
+        "succeeded",
+        "failed",
+        "not_required",
+        "requires_review",
+      ],
+      default: "not_requested",
+    },
+
+    attempts: {
+      type: Number,
+      min: 0,
+      default: 0,
+      validate: {
+        validator: Number.isInteger,
+        message: "Cancellation attempts must be an integer",
+      },
+    },
+
+    requestedAt: {
+      type: Date,
+      default: null,
+    },
+
+    lastAttemptAt: {
+      type: Date,
+      default: null,
+    },
+
+    nextRetryAt: {
+      type: Date,
+      default: null,
+    },
+
+    lastError: {
+      type: String,
+      trim: true,
+      maxlength: 500,
+      default: null,
+    },
+
+    reviewReason: {
+      type: String,
+      trim: true,
+      maxlength: 500,
+      default: null,
+    },
+
+    completedAt: {
+      type: Date,
+      default: null,
+    },
+  },
+  {
+    _id: false,
+  },
+);
+
 // Payment Schema
 const paymentSchema = new mongoose.Schema(
   {
@@ -300,6 +365,11 @@ const paymentSchema = new mongoose.Schema(
     xpayCheckoutUrl: {
       type: String,
       default: null,
+    },
+
+    xpayCancellation: {
+      type: xpayCancellationSchema,
+      default: () => ({}),
     },
   },
   {

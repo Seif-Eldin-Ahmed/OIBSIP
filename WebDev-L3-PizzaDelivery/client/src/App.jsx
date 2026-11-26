@@ -1,122 +1,264 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+import { lazy, Suspense, useState } from "react";
+import { AppShell } from "./layouts/AppShell.jsx";
+import {
+  EmptyState,
+  Loading,
+} from "./components/components.jsx";
+import {
+  AuthProvider,
+  CartProvider,
+  NavigationProvider,
+  AppLink,
+  useAuth,
+  useNavigation,
+} from "./context/app-context.jsx";
+import CheckoutPage from "./pages/checkout-page.jsx";
+import {
+  AdminInventoryPage,
+  AdminPizzasPage,
+} from "./pages/admin-pages.jsx";
+import {
+  AdminOrderDetailPage,
+  AdminOrdersPage,
+  AdminOverviewPage,
+  CustomerDashboardPage,
+  CustomerOrderDetailPage,
+  CustomerOrdersPage,
+  PaymentCancelPage,
+  PaymentReturnPage,
+} from "./pages/order-pages.jsx";
+import {
+  AuthPage,
+  BuilderPage,
+  CartPage,
+  ForgotPasswordPage,
+  HomePage,
+  MenuPage,
+  PizzaDetailsPage,
+  VerifyEmailPage,
+} from "./pages/public-pages.jsx";
+import "./styles/production.css";
 
-function App() {
-  const [count, setCount] = useState(0)
+const PreviewApp = lazy(() => import("./pages/preview/PreviewApp.jsx"));
 
-  return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.jsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
+function RequireRole({ role, children }) {
+  const { user, ready } = useAuth();
+  const { path } = useNavigation();
+
+  if (!ready)
+    return <Loading label="Checking your session…" />;
+
+  if (!user) {
+    return (
+      <section className="access-panel">
+        <span className="eyebrow">SIGN IN REQUIRED</span>
+        <h1>This page is for account holders.</h1>
+        <p>
+          Sign in to continue. Your account role is checked
+          by the application and the backend.
+        </p>
+        <AppLink
+          className="primary-action"
+          to={`/login?next=${encodeURIComponent(path)}`}
         >
-          Count is {count}
-        </button>
+          Sign in ↗
+        </AppLink>
       </section>
+    );
+  }
 
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
+  if (role && user.role !== role) {
+    return (
+      <section className="access-panel">
+        <span className="eyebrow">ACCESS RESTRICTED</span>
+        <h1>You don’t have access to this area.</h1>
+        <p>
+          This page is reserved for{" "}
+          {role === "admin"
+            ? "restaurant administrators"
+            : "customers"}
+          .
+        </p>
+        <AppLink
+          className="primary-action"
+          to={user.role === "admin" ? "/admin" : "/account"}
+        >
+          Go to your dashboard ↗
+        </AppLink>
       </section>
+    );
+  }
 
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
-  )
+  return children;
 }
 
-export default App
+function ProductionRouter() {
+  const { path, navigate } = useNavigation();
+  const { logout } = useAuth();
+  const [toast, setToast] = useState("");
+
+  const route =
+    path.split("?")[0].replace(/\/$/, "") || "/";
+
+  const flash = (message) => {
+    setToast(message);
+    window.setTimeout(() => setToast(""), 2600);
+  };
+
+  const onLogout = async () => {
+    try {
+      await logout();
+      flash("You are signed out.");
+    } catch {
+      flash(
+        "You are signed out on this device; the server could not confirm session revocation.",
+      );
+    } finally {
+      navigate("/");
+    }
+  };
+
+  let page;
+
+  if (route === "/") page = <HomePage />;
+  else if (route === "/menu") page = <MenuPage />;
+  else if (route === "/builder") page = <BuilderPage />;
+  else if (route === "/cart") page = <CartPage />;
+  else if (route === "/checkout")
+    page = (
+      <RequireRole role="customer">
+        <CheckoutPage />
+      </RequireRole>
+    );
+  else if (route === "/login")
+    page = <AuthPage mode="login" />;
+  else if (route === "/admin/login")
+    page = <AuthPage mode="login" isAdmin />;
+  else if (route === "/register")
+    page = <AuthPage mode="register" />;
+  else if (route === "/verify-email")
+    page = <VerifyEmailPage />;
+  else if (route === "/forgot-password")
+    page = <ForgotPasswordPage />;
+  else if (route === "/reset-password")
+    page = <ForgotPasswordPage reset />;
+  else if (route === "/account")
+    page = (
+      <RequireRole role="customer">
+        <CustomerDashboardPage />
+      </RequireRole>
+    );
+  else if (route === "/orders")
+    page = (
+      <RequireRole role="customer">
+        <CustomerOrdersPage />
+      </RequireRole>
+    );
+  else if (route === "/payment/return")
+    page = (
+      <RequireRole role="customer">
+        <PaymentReturnPage />
+      </RequireRole>
+    );
+  else if (route === "/payment/cancel")
+    page = <PaymentCancelPage />;
+  else if (route.startsWith("/orders/"))
+    page = (
+      <RequireRole role="customer">
+        <CustomerOrderDetailPage
+          orderId={decodeURIComponent(
+            route.slice("/orders/".length),
+          )}
+        />
+      </RequireRole>
+    );
+  else if (route === "/admin")
+    page = (
+      <RequireRole role="admin">
+        <AdminOverviewPage />
+      </RequireRole>
+    );
+  else if (route === "/admin/orders")
+    page = (
+      <RequireRole role="admin">
+        <AdminOrdersPage />
+      </RequireRole>
+    );
+  else if (route.startsWith("/admin/orders/"))
+    page = (
+      <RequireRole role="admin">
+        <AdminOrderDetailPage
+          orderId={decodeURIComponent(
+            route.slice("/admin/orders/".length),
+          )}
+        />
+      </RequireRole>
+    );
+  else if (route === "/admin/pizzas")
+    page = (
+      <RequireRole role="admin">
+        <AdminPizzasPage />
+      </RequireRole>
+    );
+  else if (route === "/admin/inventory")
+    page = (
+      <RequireRole role="admin">
+        <AdminInventoryPage />
+      </RequireRole>
+    );
+  else if (route.startsWith("/pizzas/"))
+    page = (
+      <PizzaDetailsPage
+        id={decodeURIComponent(
+          route.slice("/pizzas/".length),
+        )}
+      />
+    );
+  else {
+    page = (
+      <EmptyState
+        title="We can’t find that page."
+        copy="It may have moved, or the address may be incorrect."
+        action={
+          <AppLink className="primary-action" to="/">
+            Back to Pomodoro home ↗
+          </AppLink>
+        }
+      />
+    );
+  }
+
+  return (
+    <AppShell toast={toast} onLogout={onLogout}>
+      {page}
+    </AppShell>
+  );
+}
+
+export default function App() {
+  const pathname = window.location.pathname;
+
+  if (pathname.startsWith("/preview/")) {
+    return (
+      <Suspense
+        fallback={
+          <div className="route-loading">
+            Opening preview…
+          </div>
+        }
+      >
+        <PreviewApp />
+      </Suspense>
+    );
+  }
+
+  return (
+    <NavigationProvider>
+      <AuthProvider>
+        <CartProvider>
+          <ProductionRouter />
+        </CartProvider>
+      </AuthProvider>
+    </NavigationProvider>
+  );
+}

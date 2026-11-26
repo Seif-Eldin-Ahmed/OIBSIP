@@ -41,8 +41,8 @@ const pizzaSchema = new mongoose.Schema(
       required: [true, "Pizza image is required"],
       trim: true,
       match: [
-        /^https?:\/\/.+/i,
-        "Please provide a valid image URL",
+        /^(?:https?:\/\/.+|\/images\/pizzas\/[A-Za-z0-9][A-Za-z0-9._-]*\.(?:jpe?g|png|webp|avif))$/i,
+        "Provide an HTTP(S) image URL or a local /images/pizzas image path",
       ],
     },
 

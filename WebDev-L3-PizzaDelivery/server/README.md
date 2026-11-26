@@ -23,11 +23,13 @@ Ingredient stock is reserved in the order creation transaction. Cancellation and
 
 Low-stock checks run using `LOW_STOCK_CRON` (default `0 9 * * *`). Configure `ADMIN_EMAIL` and the mail transport variables consumed by `utils/emailService.js`. Alert flags are claimed before sending to avoid duplicate messages between application instances and are released if sending fails; they reset once stock rises above the threshold.
 
-## Payment integration status
+## Payments
 
-Payment integration is **pending**. No payment provider is installed, no order is marked paid by this API, and payment method/provider references remain placeholders. Production does not permit admin progression of an unpaid order. For local development only, set `ALLOW_UNPAID_ORDER_PROCESSING=true` with `NODE_ENV` other than `production`; startup logs a warning and the API still leaves payment status `pending`. Do not enable this setting in production.
+XPay Checkout is implemented in Test Mode. Configure `XPAY_SECRET_KEY`, `XPAY_WEBHOOK_SECRET`, and `CLIENT_URL` on the server, then configure the XPay webhook to send `checkout.session.completed` and `checkout.session.async_payment_succeeded` events to `/api/payments/xpay/webhook`. Checkout creation is available at `POST /api/payments/xpay/checkout/:orderId` for verified customers. Payment status changes only after the server verifies provider payment data; a browser redirect alone does not confirm payment.
 
-The next payment work is to choose/configure the Razorpay account, then add server-side order creation and signature verification, persist provider IDs only after verified callbacks, and gate paid-order processing on that verification.
+Admins can request provider-backed verification for an existing order through `POST /api/payments/xpay/reconcile/:orderId`. Reconciliation fails closed when provider payment or refund data is missing, inconsistent, or indicates any refund. Do not use this endpoint as a substitute for provider verification. The backend does not provide a refund operation.
+
+Production does not permit admin progression of unpaid orders. For local development only, set `ALLOW_UNPAID_ORDER_PROCESSING=true` with `NODE_ENV` other than `production`; startup logs a warning and the API leaves payment status `pending`. Do not enable this setting in production.
 
 ## Other route groups
 

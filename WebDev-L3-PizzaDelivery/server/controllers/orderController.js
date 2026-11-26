@@ -5,7 +5,15 @@ const PizzaSize = require("../models/PizzaSize");
 const Topping = require("../models/Topping");
 const Order = require("../models/Order");
 const AppError = require("../utils/AppError");
-const { ORDER_STATUSES, ALLOWED_STATUS_TRANSITIONS, getTracking, getInventoryRequirements } = require("../utils/orderLifecycle");
+
+const {
+  ORDER_STATUSES,
+  ALLOWED_STATUS_TRANSITIONS,
+  getTracking,
+  getInventoryRequirements,
+} = require("../utils/orderLifecycle");
+
+const NO_CHEESE_ID = "__no_cheese__";
 
 function roundMoney(value) {
   return Number(value.toFixed(2));
@@ -51,6 +59,45 @@ function addStatusHistory(order, status, note = "") {
   });
 }
 
+// Request remote XPay cancellation after the database transaction succeeds.
+async function requestXPayCancellation(order) {
+  if (
+    order.payment?.method !== "XPay" ||
+    !order.payment?.xpayPaymentId
+  ) {
+    return order;
+  }
+
+  try {
+    // Lazy loading avoids a circular dependency:
+    // orderExpirationService imports restoreOrderStock from this controller.
+    const {
+      processXPayCancellation,
+    } = require("../services/orderExpirationService");
+
+    await processXPayCancellation(order._id);
+  } catch (error) {
+    // The order cancellation remains successful.
+    // The expiration scheduler can retry the remote cancellation later.
+    console.error(
+      `Could not request XPay cancellation for order ${order._id}:`,
+      error.message,
+    );
+  }
+
+  // Refresh the cancellation outcome, but do not report a failed cancellation
+  // transaction when this best-effort post-commit read is unavailable.
+  try {
+    return (await Order.findById(order._id)) || order;
+  } catch (error) {
+    console.error(
+      `Order ${order._id} was cancelled, but its response state could not be refreshed:`,
+      error.message,
+    );
+    return order;
+  }
+}
+
 async function restoreOrderStock(order, session) {
   const release = await Order.updateOne(
     { _id: order._id, inventoryReleased: false },
@@ -60,7 +107,10 @@ async function restoreOrderStock(order, session) {
 
   if (release.modifiedCount === 0) return false;
 
-  for (const [ingredientId, ingredient] of getInventoryRequirements(order.items)) {
+  for (const [
+    ingredientId,
+    ingredient,
+  ] of getInventoryRequirements(order.items)) {
     const result = await Topping.updateOne(
       { _id: ingredientId },
       { $inc: { stock: ingredient.quantity } },
@@ -68,9 +118,13 @@ async function restoreOrderStock(order, session) {
     );
 
     if (result.matchedCount === 0) {
-      throw new AppError(`Cannot restore stock for ingredient: ${ingredient.name}`, 500);
+      throw new AppError(
+        `Cannot restore stock for ingredient: ${ingredient.name}`,
+        500,
+      );
     }
   }
+
   order.inventoryReleased = true;
   return true;
 }
@@ -130,7 +184,10 @@ async function createOrder(req, res, next) {
         return next(new AppError("Invalid sauce ID", 400));
       }
 
-      if (!isValidId(item.cheeseId)) {
+      if (
+        item.cheeseId !== NO_CHEESE_ID &&
+        !isValidId(item.cheeseId)
+      ) {
         return next(new AppError("Invalid cheese ID", 400));
       }
 
@@ -172,7 +229,9 @@ async function createOrder(req, res, next) {
       const selectedIds = [
         item.baseId,
         item.sauceId,
-        item.cheeseId,
+        ...(item.cheeseId !== NO_CHEESE_ID
+          ? [item.cheeseId]
+          : []),
         ...vegetableIds,
       ].map((id) => id.toString());
 
@@ -226,7 +285,9 @@ async function createOrder(req, res, next) {
         const selectedIngredients = [
           { id: item.baseId, category: "base" },
           { id: item.sauceId, category: "sauce" },
-          { id: item.cheeseId, category: "cheese" },
+          ...(item.cheeseId !== NO_CHEESE_ID
+            ? [{ id: item.cheeseId, category: "cheese" }]
+            : []),
           ...vegetableIds.map((id) => ({
             id,
             category: "vegetable",
@@ -250,6 +311,7 @@ async function createOrder(req, res, next) {
         );
 
         const ingredientSnapshots = {
+          cheese: null,
           vegetables: [],
         };
 
@@ -301,7 +363,7 @@ async function createOrder(req, res, next) {
         const ingredientsTotal = roundMoney(
           ingredientSnapshots.base.subtotal +
             ingredientSnapshots.sauce.subtotal +
-            ingredientSnapshots.cheese.subtotal +
+            (ingredientSnapshots.cheese?.subtotal || 0) +
             ingredientSnapshots.vegetables.reduce(
               (total, vegetable) =>
                 total + vegetable.subtotal,
@@ -324,18 +386,15 @@ async function createOrder(req, res, next) {
             name: pizza.name,
             basePrice: pizza.basePrice,
           },
-
           size: {
             sizeId: size._id,
             name: size.name,
             priceMultiplier: size.priceMultiplier,
           },
-
           base: ingredientSnapshots.base,
           sauce: ingredientSnapshots.sauce,
           cheese: ingredientSnapshots.cheese,
           vegetables: ingredientSnapshots.vegetables,
-
           quantity: item.quantity,
           unitPrice,
           subtotal: itemSubtotal,
@@ -435,6 +494,16 @@ async function getMyOrders(req, res, next) {
       user: req.user._id,
     };
 
+    if (req.query.status) {
+      if (!ORDER_STATUSES.includes(req.query.status)) {
+        return next(
+          new AppError("Invalid order status", 400),
+        );
+      }
+
+      filter.orderStatus = req.query.status;
+    }
+
     const [orders, totalResults] = await Promise.all([
       Order.find(filter)
         .sort({ createdAt: -1 })
@@ -494,10 +563,26 @@ async function getMyOrder(req, res, next) {
 async function getMyOrderTracking(req, res, next) {
   try {
     const { orderId } = req.params;
-    if (!isValidId(orderId)) return next(new AppError("Invalid order ID", 400));
-    const order = await Order.findOne({ _id: orderId, user: req.user._id });
-    if (!order) return next(new AppError("Order not found", 404));
-    res.status(200).json({ success: true, data: { tracking: getTracking(order) } });
+
+    if (!isValidId(orderId)) {
+      return next(new AppError("Invalid order ID", 400));
+    }
+
+    const order = await Order.findOne({
+      _id: orderId,
+      user: req.user._id,
+    });
+
+    if (!order) {
+      return next(new AppError("Order not found", 404));
+    }
+
+    res.status(200).json({
+      success: true,
+      data: {
+        tracking: getTracking(order),
+      },
+    });
   } catch (error) {
     next(error);
   }
@@ -556,6 +641,9 @@ async function cancelMyOrder(req, res, next) {
 
       cancelledOrder = order;
     });
+
+    // Remote XPay cancellation happens only after the transaction commits.
+    cancelledOrder = await requestXPayCancellation(cancelledOrder);
 
     res.status(200).json({
       success: true,
@@ -701,12 +789,18 @@ async function updateOrderStatus(req, res, next) {
 
       if (["cancelled", "expired"].includes(orderStatus)) {
         if (order.payment.status === "paid") {
-          throw new AppError("A refund must be processed before releasing inventory for a paid order", 400);
+          throw new AppError(
+            "A refund must be processed before releasing inventory for a paid order",
+            400,
+          );
         }
+
         await restoreOrderStock(order, session);
       } else if (
         order.payment.status !== "paid" &&
-        (process.env.NODE_ENV === "production" || process.env.ALLOW_UNPAID_ORDER_PROCESSING !== "true")
+        (process.env.NODE_ENV === "production" ||
+          process.env.ALLOW_UNPAID_ORDER_PROCESSING !==
+            "true")
       ) {
         throw new AppError(
           "Payment integration is pending. Unpaid order processing is available only when ALLOW_UNPAID_ORDER_PROCESSING=true outside production.",
@@ -727,6 +821,11 @@ async function updateOrderStatus(req, res, next) {
 
       updatedOrder = order;
     });
+
+    // Request remote cancellation only for terminal cancellation statuses.
+    if (["cancelled", "expired"].includes(orderStatus)) {
+      updatedOrder = await requestXPayCancellation(updatedOrder);
+    }
 
     res.status(200).json({
       success: true,

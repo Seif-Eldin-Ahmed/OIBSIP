@@ -1,6 +1,7 @@
 const mongoose = require("mongoose");
 
 const Topping = require("../models/Topping");
+const Order = require("../models/Order");
 const AppError = require("../utils/AppError");
 
 const TOPPING_CATEGORIES = [
@@ -263,6 +264,62 @@ async function deactivateTopping(req, res, next) {
   }
 }
 
+// Permanently delete an ingredient only when no order snapshot references it.
+async function permanentlyDeleteTopping(req, res, next) {
+  let session;
+
+  try {
+    validateToppingId(req.params.id);
+    session = await mongoose.startSession();
+
+    await session.withTransaction(async () => {
+      const topping = await Topping.findById(
+        req.params.id,
+      ).session(session);
+
+      if (!topping) {
+        throw new AppError("Topping not found", 404);
+      }
+
+      const referencedByOrder = await Order.exists({
+        $or: [
+          { "items.base.ingredientId": topping._id },
+          { "items.sauce.ingredientId": topping._id },
+          { "items.cheese.ingredientId": topping._id },
+          { "items.vegetables.ingredientId": topping._id },
+        ],
+      }).session(session);
+
+      if (referencedByOrder) {
+        throw new AppError(
+          "Cannot permanently delete this ingredient because it is referenced by an order",
+          409,
+        );
+      }
+
+      const result = await Topping.deleteOne(
+        { _id: topping._id },
+        { session },
+      );
+
+      if (result.deletedCount !== 1) {
+        throw new AppError("Topping not found", 404);
+      }
+    });
+
+    res.status(200).json({
+      success: true,
+      message: "Topping permanently deleted successfully",
+    });
+  } catch (error) {
+    next(error);
+  } finally {
+    if (session) {
+      await session.endSession();
+    }
+  }
+}
+
 // Manually set topping stock
 async function updateToppingStock(req, res, next) {
   try {
@@ -349,6 +406,7 @@ module.exports = {
   getToppingById,
   updateTopping,
   deactivateTopping,
+  permanentlyDeleteTopping,
   updateToppingStock,
   getLowStockToppings,
 };
