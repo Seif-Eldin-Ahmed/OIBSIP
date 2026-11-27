@@ -37,4 +37,7 @@ if (require.main === module) {
   startServer();
 }
 
-module.exports = { startServer };
+// Vercel's Express runtime imports this module and needs the app itself.
+// Local `node index.js` startup remains handled by the require.main guard.
+module.exports = app;
+module.exports.startServer = startServer;

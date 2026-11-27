@@ -3,6 +3,7 @@ const cors = require("cors");
 const cookieParser = require("cookie-parser");
 
 const errorMiddleware = require("./middleware/errorMiddleware");
+const connectDB = require("./config/db");
 
 const healthRoutes = require("./routes/healthRoutes");
 const pizzaRoutes = require("./routes/pizzaRoutes");
@@ -36,6 +37,31 @@ app.use(
 );
 
 app.use(cookieParser());
+
+// Vercel imports the Express app without running the local startup function.
+// Connect per request before database-backed routes; keep health and preflight
+// responses available without requiring MongoDB.
+app.use(async (req, res, next) => {
+  const pathname = req.originalUrl.split("?")[0];
+  if (
+    req.method === "OPTIONS" ||
+    pathname === "/api/health" ||
+    pathname === "/api/health/"
+  ) {
+    return next();
+  }
+
+  try {
+    await connectDB();
+    return next();
+  } catch {
+    return res.status(503).json({
+      success: false,
+      status: "error",
+      message: "Service temporarily unavailable",
+    });
+  }
+});
 
 app.use("/api/scheduler", schedulerRoutes);
 app.use("/api/health", healthRoutes);
