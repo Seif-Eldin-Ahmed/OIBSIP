@@ -1,0 +1,41 @@
+name: Low-stock scheduler
+
+on:
+  schedule:
+    - cron: '0 6 * * *'
+    - cron: '0 7 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: low-stock-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  trigger-low-stock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Call the protected Vercel endpoint
+        env:
+          BACKEND_URL: ${{ secrets.VERCEL_BACKEND_URL }}
+          SCHEDULER_SECRET: ${{ secrets.SCHEDULER_SECRET }}
+          SCHEDULE_TRIGGER: ${{ github.event.schedule || 'manual' }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$BACKEND_URL" || -z "$SCHEDULER_SECRET" ]]; then
+            echo 'Required scheduler secrets are not configured.' >&2
+            exit 1
+          fi
+          BACKEND_URL="${BACKEND_URL%/}"
+          curl --fail --silent --show-error \
+            --request POST \
+            --header "Authorization: Bearer ${SCHEDULER_SECRET}" \
+            --header "X-GitHub-Schedule: ${SCHEDULE_TRIGGER}" \
+            --header 'Content-Type: application/json' \
+            --data '{}' \
+            --output /dev/null \
+            --write-out 'HTTP %{http_code}\n' \
+            "${BACKEND_URL}/api/scheduler/low-stock"

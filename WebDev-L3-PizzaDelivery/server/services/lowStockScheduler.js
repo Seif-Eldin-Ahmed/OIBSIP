@@ -1,5 +1,5 @@
 const cron = require("node-cron");
-const { checkLowStock } = require("./lowStockService");
+const { runDailyLowStock } = require("./lowStockDailyRunService");
 
 function startLowStockScheduler() {
   const schedule =
@@ -13,7 +13,10 @@ function startLowStockScheduler() {
     console.log("Starting scheduled low stock check...");
 
     try {
-      await checkLowStock();
+      const result = await runDailyLowStock();
+      if (result.skipped) {
+        console.log("Low-stock check already running or completed for today.");
+      }
     } catch (error) {
       console.error(
         "Low stock check failed:",

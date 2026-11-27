@@ -1,8 +1,43 @@
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api').replace(/\/$/, '')
+const LOCAL_API_BASE = 'http://localhost:5000/api'
+const configuredApiBase = import.meta.env.VITE_API_BASE_URL?.trim()
+const API_BASE = (configuredApiBase || (import.meta.env.DEV ? LOCAL_API_BASE : '/api')).replace(/\/$/, '')
 let accessToken = null
 let refreshPromise = null
 
 export function setAccessToken(token) { accessToken = token || null }
+
+function assertApiBaseConfigured() {
+  if (!API_BASE) {
+    throw new Error('VITE_API_BASE_URL must be set to the deployed API base URL, including /api.')
+  }
+
+  if (import.meta.env.PROD && API_BASE !== '/api') {
+    let apiUrl
+    try {
+      apiUrl = new URL(API_BASE)
+    } catch {
+      throw new Error('VITE_API_BASE_URL must be an absolute HTTP or HTTPS URL.')
+    }
+
+    if (!['http:', 'https:'].includes(apiUrl.protocol) || !apiUrl.hostname) {
+      throw new Error('VITE_API_BASE_URL must be an absolute HTTP or HTTPS URL.')
+    }
+
+    const hostname = apiUrl.hostname
+      .toLowerCase()
+      .replace(/^\[|\]$/g, '')
+      .replace(/\.$/, '')
+    const isLoopback = hostname === 'localhost'
+      || hostname.endsWith('.localhost')
+      || /^127(?:\.\d{1,3}){3}$/.test(hostname)
+      || hostname === '0.0.0.0'
+      || hostname === '::1'
+
+    if (isLoopback) {
+      throw new Error('VITE_API_BASE_URL cannot point to localhost in production.')
+    }
+  }
+}
 
 async function readResponse(response) {
   const payload = await response.json().catch(() => ({}))
@@ -16,6 +51,8 @@ async function readResponse(response) {
 }
 
 async function refreshAccessToken() {
+  assertApiBaseConfigured()
+
   if (!refreshPromise) {
     refreshPromise = fetch(`${API_BASE}/auth/refresh`, { method: 'POST', credentials: 'include' })
       .then(readResponse)
@@ -27,6 +64,8 @@ async function refreshAccessToken() {
 }
 
 export async function apiRequest(path, options = {}) {
+  assertApiBaseConfigured()
+
   const { method = 'GET', body, auth = true, retry = true, headers = {} } = options
   const request = () => fetch(`${API_BASE}${path}`, {
     method,

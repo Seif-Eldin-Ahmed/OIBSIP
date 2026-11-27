@@ -1,19 +1,41 @@
 const mongoose = require("mongoose");
 
-const dns = require("node:dns");
-dns.setServers(["8.8.8.8", "8.8.4.4"]);
+let connectionPromise = null;
 
-async function connectDB() {
-  try {
-    await mongoose.connect(process.env.MONGODB_URI);
-    console.log("MongoDB connected successfully!");
-  } catch (error) {
-    console.error(
-      "MongoDB connection failed:",
-      error.message,
-    );
-    process.exit(1);
+function connectDB() {
+  if (mongoose.connection.readyState === 1) {
+    return Promise.resolve(mongoose.connection);
   }
+
+  if (connectionPromise) {
+    return connectionPromise;
+  }
+
+  const uri = process.env.MONGODB_URI;
+  if (!uri) {
+    return Promise.reject(
+      new Error("MONGODB_URI is missing from environment variables"),
+    );
+  }
+
+  connectionPromise = mongoose
+    .connect(uri, {
+      maxPoolSize: 5,
+      serverSelectionTimeoutMS: 10000,
+    })
+    .then(() => {
+      console.log("MongoDB connected successfully!");
+      return mongoose.connection;
+    })
+    .catch((error) => {
+      console.error("MongoDB connection failed:", error.message);
+      throw error;
+    })
+    .finally(() => {
+      connectionPromise = null;
+    });
+
+  return connectionPromise;
 }
 
 module.exports = connectDB;
