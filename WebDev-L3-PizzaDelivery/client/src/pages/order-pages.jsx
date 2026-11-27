@@ -65,14 +65,43 @@ const nextStatuses = { pending: ['confirmed', 'cancelled'], confirmed: ['prepari
 
 export function CustomerOrderDetailPage({ orderId }) {
   const data = useOrder(orderId)
-  const [busy, setBusy] = useState(false); const [message, setMessage] = useState(''); const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false); const [checkoutBusy, setCheckoutBusy] = useState(false); const [message, setMessage] = useState(''); const [error, setError] = useState('')
+  const [currentTime, setCurrentTime] = useState(0)
+  useEffect(() => {
+    const updateCurrentTime = () => setCurrentTime(Date.now())
+    updateCurrentTime()
+    const interval = window.setInterval(updateCurrentTime, 15000)
+    return () => window.clearInterval(interval)
+  }, [])
   const cancel = async () => { if (!window.confirm('Cancel this pending order? The backend will restore reserved stock.')) return; setBusy(true); setError(''); setMessage(''); try { const payload = await apiRequest(`/orders/my-orders/${encodeURIComponent(orderId)}/cancel`, { method: 'PATCH' }); setMessage(payload.message || 'Order cancelled.'); data.reload() } catch (cause) { setError(cause.message) } finally { setBusy(false) } }
+  const retryCheckout = async () => {
+    setCheckoutBusy(true); setError(''); setMessage('')
+    try {
+      const checkout = await apiRequest(`/payments/xpay/checkout/${encodeURIComponent(orderId)}`, { method: 'POST' })
+      const checkoutUrl = checkout.data?.checkoutUrl
+      let checkoutTarget
+      try { checkoutTarget = new URL(checkoutUrl) } catch { throw new Error('The server did not return a valid XPay checkout URL.') }
+      if (checkoutTarget.protocol !== 'https:') throw new Error('The server did not return a secure XPay checkout URL.')
+      window.location.assign(checkoutTarget.href)
+    } catch (cause) {
+      setError(cause.message || 'Unable to start XPay checkout. Please try again.')
+    } finally { setCheckoutBusy(false) }
+  }
   if (data.loading) return <Loading label="Retrieving your order…" />
   if (data.error) return <ErrorMessage error={data.error} onRetry={data.reload} />
   const order = data.order
   if (!order) return <EmptyState title="Order not found." copy="This order may have been removed, or it may not belong to your account." action={<AppLink className="inline-action" to="/orders">Back to your orders</AppLink>} />
   const canCancel = order.orderStatus === 'pending' && order.payment?.status !== 'paid'
-  return <><AppLink className="back-link" to="/orders">← Back to orders</AppLink><PageHeading eyebrow={`ORDER ${String(order._id).slice(-8).toUpperCase()} · ${new Date(order.createdAt).toLocaleString()}`} title="Order details" copy="Status and payment are always read from the backend." action={<StatusPill status={order.orderStatus} />} />{message && <Notice tone="success">{message}</Notice>}{error && <Notice tone="error">{error}</Notice>}<div className="order-detail-grid"><section className="detail-panel"><span className="eyebrow">IN THIS ORDER</span>{order.items?.map((item, index) => <div className="order-detail-item" key={index}><div><h2>{item.quantity} × {item.pizza?.name}</h2><p>{item.size?.name} · {item.base?.name} · {item.sauce?.name} · {item.cheese?.name || 'No Cheese'}{item.vegetables?.length ? ` · ${item.vegetables.map((v) => v.name).join(', ')}` : ''}</p></div><b><Price value={item.subtotal} /></b></div>)}<div className="server-pricing"><div><span>Subtotal</span><b><Price value={order.pricing?.subtotal} /></b></div><div><span>Delivery</span><b><Price value={order.pricing?.deliveryFee} /></b></div><div className="grand-total"><span>Total</span><b><Price value={order.pricing?.totalPrice} /></b></div></div></section><aside className="detail-panel order-meta"><span className="eyebrow">DELIVERY</span><b>{order.deliveryAddress?.fullName}</b><span>{order.deliveryAddress?.street}</span><span>{order.deliveryAddress?.city}</span><span>{order.deliveryAddress?.phone}</span>{order.deliveryAddress?.additionalDetails && <small>{order.deliveryAddress.additionalDetails}</small>}<hr /><span className="eyebrow">PAYMENT</span><p className={`payment-state payment-${order.payment?.status}`}>{order.payment?.status || 'pending'}{order.payment?.method && order.payment.method !== 'pending' ? ` · ${order.payment.method}` : ''}</p>{order.expiresAt && order.orderStatus === 'pending' && <small>Pending orders may expire at {new Date(order.expiresAt).toLocaleTimeString()}.</small>}{canCancel && <button className="outline-danger" disabled={busy} onClick={cancel}>{busy ? 'Cancelling…' : 'Cancel pending order'}</button>}</aside></div><section className="tracking-panel"><div className="section-heading-row"><div><span className="eyebrow">ORDER TRACKING</span><h2>{data.tracking?.statusLabel || order.orderStatus}</h2></div><button className="quiet-button" onClick={data.reload}>Refresh status</button></div><div className="tracking-history">{(data.tracking?.statusHistory || order.statusHistory || []).map((entry, index) => <div className="history-entry" key={`${entry.status}-${entry.changedAt}-${index}`}><span className="history-dot" /><div><b>{entry.status.replaceAll('_', ' ')}</b><small>{new Date(entry.changedAt).toLocaleString()}{entry.note ? ` · ${entry.note}` : ''}</small></div></div>)}</div></section></>
+  const expiresAt = new Date(order.expiresAt).getTime()
+  const canRetryCheckout = order.orderStatus === 'pending'
+    && order.payment?.status === 'pending'
+    && !order.payment?.xpayCheckoutUrl
+    && !order.payment?.xpayPaymentId
+    && order.inventoryReleased === false
+    && Number.isFinite(expiresAt)
+    && currentTime > 0
+    && expiresAt > currentTime
+  return <><AppLink className="back-link" to="/orders">← Back to orders</AppLink><PageHeading eyebrow={`ORDER ${String(order._id).slice(-8).toUpperCase()} · ${new Date(order.createdAt).toLocaleString()}`} title="Order details" copy="Status and payment are always read from the backend." action={<StatusPill status={order.orderStatus} />} />{message && <Notice tone="success">{message}</Notice>}{error && <Notice tone="error">{error}</Notice>}<div className="order-detail-grid"><section className="detail-panel"><span className="eyebrow">IN THIS ORDER</span>{order.items?.map((item, index) => <div className="order-detail-item" key={index}><div><h2>{item.quantity} × {item.pizza?.name}</h2><p>{item.size?.name} · {item.base?.name} · {item.sauce?.name} · {item.cheese?.name || 'No Cheese'}{item.vegetables?.length ? ` · ${item.vegetables.map((v) => v.name).join(', ')}` : ''}</p></div><b><Price value={item.subtotal} /></b></div>)}<div className="server-pricing"><div><span>Subtotal</span><b><Price value={order.pricing?.subtotal} /></b></div><div><span>Delivery</span><b><Price value={order.pricing?.deliveryFee} /></b></div><div className="grand-total"><span>Total</span><b><Price value={order.pricing?.totalPrice} /></b></div></div></section><aside className="detail-panel order-meta"><span className="eyebrow">DELIVERY</span><b>{order.deliveryAddress?.fullName}</b><span>{order.deliveryAddress?.street}</span><span>{order.deliveryAddress?.city}</span><span>{order.deliveryAddress?.phone}</span>{order.deliveryAddress?.additionalDetails && <small>{order.deliveryAddress.additionalDetails}</small>}<hr /><span className="eyebrow">PAYMENT</span><p className={`payment-state payment-${order.payment?.status}`}>{order.payment?.status || 'pending'}{order.payment?.method && order.payment.method !== 'pending' ? ` · ${order.payment.method}` : ''}</p>{order.expiresAt && order.orderStatus === 'pending' && <small>Pending orders may expire at {new Date(order.expiresAt).toLocaleTimeString()}.</small>}{canRetryCheckout && <button className="primary-action" disabled={busy || checkoutBusy} onClick={retryCheckout}>{checkoutBusy ? 'Starting checkout…' : 'Retry XPay Checkout'}</button>}{canCancel && <button className="outline-danger" disabled={busy || checkoutBusy} onClick={cancel}>{busy ? 'Cancelling…' : 'Cancel pending order'}</button>}</aside></div><section className="tracking-panel"><div className="section-heading-row"><div><span className="eyebrow">ORDER TRACKING</span><h2>{data.tracking?.statusLabel || order.orderStatus}</h2></div><button className="quiet-button" onClick={data.reload}>Refresh status</button></div><div className="tracking-history">{(data.tracking?.statusHistory || order.statusHistory || []).map((entry, index) => <div className="history-entry" key={`${entry.status}-${entry.changedAt}-${index}`}><span className="history-dot" /><div><b>{entry.status.replaceAll('_', ' ')}</b><small>{new Date(entry.changedAt).toLocaleString()}{entry.note ? ` · ${entry.note}` : ''}</small></div></div>)}</div></section></>
 }
 
 export function PaymentReturnPage() {
