@@ -176,14 +176,65 @@ export function AdminOrdersPage() {
 }
 
 export function AdminOrderDetailPage({ orderId }) {
-  const data = useOrder(orderId, true); const [status, setStatus] = useState(''); const [note, setNote] = useState(''); const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [success, setSuccess] = useState('')
+  const data = useOrder(orderId, true); const { user } = useAuth(); const [status, setStatus] = useState(''); const [note, setNote] = useState(''); const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [success, setSuccess] = useState(''); const [reconcileBusy, setReconcileBusy] = useState(false); const [reconcileError, setReconcileError] = useState(''); const [reconcileResult, setReconcileResult] = useState(null)
   const suggestedStatus = nextStatuses[data.order?.orderStatus]?.[0] || ''
   const chosenStatus = status || suggestedStatus
   const update = async (event) => { event.preventDefault(); if (!chosenStatus) return; setBusy(true); setError(''); setSuccess(''); try { const payload = await apiRequest(`/orders/admin/${encodeURIComponent(orderId)}/status`, { method: 'PATCH', body: { orderStatus: chosenStatus, ...(note.trim() ? { note: note.trim() } : {}) } }); setSuccess(payload.message || 'Order status updated.'); setNote(''); setStatus(''); data.reload() } catch (cause) { setError(cause.message) } finally { setBusy(false) } }
+  const reconcilePayment = async () => {
+    if (!window.confirm('Reconcile this XPay payment? The backend will retrieve the existing XPay session and may update payment, order, and inventory state transactionally.')) return
+    setReconcileBusy(true); setReconcileError(''); setReconcileResult(null)
+    try {
+      const payload = await apiRequest('/payments/xpay/reconcile/6b0adf2669de0d0815ce5680', { method: 'POST' })
+      setReconcileResult({
+        success: payload.success,
+        message: payload.message,
+        data: {
+          paymentStatus: payload.data?.paymentStatus,
+          orderStatus: payload.data?.orderStatus,
+          alreadyPaid: payload.data?.alreadyPaid,
+          reconciled: payload.data?.reconciled,
+          requiresReview: payload.data?.requiresReview,
+        },
+      })
+      data.reload()
+    } catch (cause) {
+      setReconcileError(cause.message || 'XPay payment reconciliation failed.')
+    } finally { setReconcileBusy(false) }
+  }
   if (data.loading) return <Loading label="Opening order…" />
   if (data.error) return <ErrorMessage error={data.error} onRetry={data.reload} />
   const order = data.order
   if (!order) return <EmptyState title="Order not found." copy="This order may no longer be available." />
+  const isTargetAdmin = user?.role === 'admin' && String(order._id) === '6b0adf2669de0d0815ce5680'
+  const canReconcileThisOrder = isTargetAdmin && order.payment?.method === 'XPay' && ['pending', 'failed'].includes(order.payment?.status)
   const allowed = nextStatuses[order.orderStatus] || []
-  return <><AppLink className="back-link" to="/admin/orders">← Back to order management</AppLink><PageHeading eyebrow={`CUSTOMER ORDER · ${String(order._id).slice(-8).toUpperCase()}`} title={order.user?.name || 'Order details'} copy={order.user?.email || ''} action={<StatusPill status={order.orderStatus} />} />{success && <Notice tone="success">{success}</Notice>}{error && <Notice tone="error">{error}</Notice>}<div className="admin-detail-columns"><section className="detail-panel"><span className="eyebrow">ORDER ITEMS</span>{order.items?.map((item, index) => <div className="order-detail-item" key={index}><div><h2>{item.quantity} × {item.pizza?.name}</h2><p>{item.size?.name} · {item.base?.name} · {item.sauce?.name} · {item.cheese?.name || 'No Cheese'}{item.vegetables?.length ? ` · ${item.vegetables.map((v) => v.name).join(', ')}` : ''}</p></div><b><Price value={item.subtotal} /></b></div>)}<div className="server-pricing"><div><span>Subtotal</span><b><Price value={order.pricing?.subtotal} /></b></div><div><span>Delivery</span><b><Price value={order.pricing?.deliveryFee} /></b></div><div className="grand-total"><span>Total</span><b><Price value={order.pricing?.totalPrice} /></b></div></div><p className="payment-state">Payment: {order.payment?.status || 'pending'}{order.payment?.method ? ` · ${order.payment.method}` : ''}</p></section><aside className="detail-panel"><span className="eyebrow">DELIVERY ADDRESS</span><b>{order.deliveryAddress?.fullName}</b><span>{order.deliveryAddress?.street}, {order.deliveryAddress?.city}</span><span>{order.deliveryAddress?.phone}</span>{order.deliveryAddress?.additionalDetails && <p>{order.deliveryAddress.additionalDetails}</p>}<hr /><span className="eyebrow">UPDATE STATUS</span>{allowed.length ? <form className="simple-form compact-form" onSubmit={update}><label>Next status<select value={chosenStatus} onChange={(event) => setStatus(event.target.value)}>{allowed.map((value) => <option key={value} value={value}>{value.replaceAll('_', ' ')}</option>)}</select></label><label>Internal note <small>Optional · up to 200 characters</small><textarea maxLength="200" value={note} onChange={(event) => setNote(event.target.value)} /></label><button className="primary-action" disabled={busy}>{busy ? 'Updating…' : 'Save status'} ↗</button><small className="small-muted">The backend enforces payment and lifecycle rules; a rejected change will show its server message.</small></form> : <Notice>This order is in a terminal status.</Notice>}</aside></div></>
+  const reconciliationOutcome = reconcileResult?.success !== true
+    ? null
+    : reconcileResult.data?.requiresReview === true
+      ? {
+          title: 'Payment verified \u2014 Administrative review required',
+          explanation: reconcileResult.data?.alreadyPaid === true
+            ? `Payment was already recorded before this request. Administrative review is required. Current order status: ${reconcileResult.data?.orderStatus || 'unknown'}.`
+            : `Payment was verified and recorded, but the order requires administrative review. Current order status: ${reconcileResult.data?.orderStatus || 'unknown'}.`,
+        }
+      : reconcileResult.data?.requiresReview !== false
+        ? {
+            title: 'Payment verified',
+            explanation: `Payment status: ${reconcileResult.data?.paymentStatus || 'unknown'}. Current order status: ${reconcileResult.data?.orderStatus || 'unknown'}. Review status is unknown; check the reconciliation response.`,
+          }
+        : reconcileResult.data?.alreadyPaid === true
+          ? {
+              title: 'Payment was already reconciled',
+              explanation: `No new payment recording was needed. Current order status: ${reconcileResult.data?.orderStatus || 'unknown'}. No administrative review is required.`,
+          }
+        : reconcileResult.data?.orderStatus === 'confirmed'
+          ? {
+              title: 'Payment reconciled \u2014 Order confirmed',
+              explanation: 'The payment was recorded and the order is confirmed. No administrative review is required.',
+            }
+          : {
+              title: 'Payment verified',
+              explanation: `Payment status: ${reconcileResult.data?.paymentStatus || 'unknown'}. Current order status: ${reconcileResult.data?.orderStatus || 'unknown'}. No administrative review is required.`,
+            }
+  return <><AppLink className="back-link" to="/admin/orders">← Back to order management</AppLink><PageHeading eyebrow={`CUSTOMER ORDER · ${String(order._id).slice(-8).toUpperCase()}`} title={order.user?.name || 'Order details'} copy={order.user?.email || ''} action={<StatusPill status={order.orderStatus} />} />{success && <Notice tone="success">{success}</Notice>}{error && <Notice tone="error">{error}</Notice>}{isTargetAdmin && (canReconcileThisOrder || reconcileResult) && <section className="detail-panel"><span className="eyebrow">TEMPORARY PAYMENT RECOVERY</span><h2>XPay payment reconciliation</h2><p>Use this action only to verify the existing XPay payment for this order.</p>{canReconcileThisOrder && reconcileResult?.success !== true && <button className="primary-action" type="button" disabled={reconcileBusy} onClick={reconcilePayment}>{reconcileBusy ? 'Reconciling XPay payment...' : 'Reconcile XPay Payment'}</button>}{reconcileError && <Notice tone="error">{reconcileError}</Notice>}{reconcileResult && <div aria-live="polite">{reconciliationOutcome && <><h3>{reconciliationOutcome.title}</h3><p>{reconciliationOutcome.explanation}</p></>}<h4>Reconciliation response details</h4><dl><dt>Request succeeded</dt><dd>{String(reconcileResult.success)}</dd><dt>Message</dt><dd>{reconcileResult.message || 'Not provided'}</dd><dt>Payment status</dt><dd>{reconcileResult.data.paymentStatus || 'Not provided'}</dd><dt>Order status</dt><dd>{reconcileResult.data.orderStatus || 'Not provided'}</dd><dt>Already paid</dt><dd>{String(reconcileResult.data.alreadyPaid)}</dd><dt>Reconciled</dt><dd>{String(reconcileResult.data.reconciled)}</dd><dt>Requires review</dt><dd>{String(reconcileResult.data.requiresReview)}</dd></dl></div>}</section>}<div className="admin-detail-columns"><section className="detail-panel"><span className="eyebrow">ORDER ITEMS</span>{order.items?.map((item, index) => <div className="order-detail-item" key={index}><div><h2>{item.quantity} × {item.pizza?.name}</h2><p>{item.size?.name} · {item.base?.name} · {item.sauce?.name} · {item.cheese?.name || 'No Cheese'}{item.vegetables?.length ? ` · ${item.vegetables.map((v) => v.name).join(', ')}` : ''}</p></div><b><Price value={item.subtotal} /></b></div>)}<div className="server-pricing"><div><span>Subtotal</span><b><Price value={order.pricing?.subtotal} /></b></div><div><span>Delivery</span><b><Price value={order.pricing?.deliveryFee} /></b></div><div className="grand-total"><span>Total</span><b><Price value={order.pricing?.totalPrice} /></b></div></div><p className="payment-state">Payment: {order.payment?.status || 'pending'}{order.payment?.method ? ` · ${order.payment.method}` : ''}</p></section><aside className="detail-panel"><span className="eyebrow">DELIVERY ADDRESS</span><b>{order.deliveryAddress?.fullName}</b><span>{order.deliveryAddress?.street}, {order.deliveryAddress?.city}</span><span>{order.deliveryAddress?.phone}</span>{order.deliveryAddress?.additionalDetails && <p>{order.deliveryAddress.additionalDetails}</p>}<hr /><span className="eyebrow">UPDATE STATUS</span>{allowed.length ? <form className="simple-form compact-form" onSubmit={update}><label>Next status<select value={chosenStatus} onChange={(event) => setStatus(event.target.value)}>{allowed.map((value) => <option key={value} value={value}>{value.replaceAll('_', ' ')}</option>)}</select></label><label>Internal note <small>Optional · up to 200 characters</small><textarea maxLength="200" value={note} onChange={(event) => setNote(event.target.value)} /></label><button className="primary-action" disabled={busy}>{busy ? 'Updating…' : 'Save status'} ↗</button><small className="small-muted">The backend enforces payment and lifecycle rules; a rejected change will show its server message.</small></form> : <Notice>This order is in a terminal status.</Notice>}</aside></div></>
 }
