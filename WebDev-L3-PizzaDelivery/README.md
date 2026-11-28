@@ -14,6 +14,7 @@ A full-stack pizza ordering and delivery management platform with separate custo
 - [Prerequisites](#prerequisites)
 - [Installation and setup](#installation-and-setup)
 - [Environment variables](#environment-variables)
+- [Scheduled jobs](#scheduled-jobs)
 - [API overview](#api-overview)
 - [Payment integration](#payment-integration)
 - [Testing](#testing)
@@ -50,7 +51,7 @@ The frontend is a React application built with Vite. The Express API uses MongoD
 - Create an order with server-side price validation and transactional ingredient-stock reservation.
 - Redirect customers to XPay's hosted Test Mode checkout.
 - Confirm payment from verified provider webhook events; a return redirect alone does not mark an order paid.
-- Let Admins request provider-backed payment reconciliation.
+- Provide an Admin-authenticated backend API for provider-backed payment reconciliation; this is not currently an action in the Admin frontend.
 - Expire pending unpaid orders on a schedule and restore reserved stock when eligible orders are cancelled or expire.
 - Track orders through pending, confirmed, preparing, out for delivery, and delivered states.
 
@@ -68,7 +69,7 @@ The frontend is a React application built with Vite. The Express API uses MongoD
 
 ## Screenshots
 
-Screenshots are not currently included in the repository. Add reviewed application screenshots here when available.
+No reviewed application screenshots are currently included in the repository. Screenshots can be added later after they have been captured and reviewed.
 
 ## Project structure
 
@@ -127,10 +128,20 @@ Screenshots are not currently included in the repository. Add reviewed applicati
 
 4. Configure the frontend. `client/.env.example` documents the optional API base URL. The default is `http://localhost:5000/api`; copy the example if you need to set or change it:
 
+   From the project directory, enter `client` first. On macOS or Linux, copy the example and return with:
+
    ```sh
    cd client
    cp .env.example .env
    cd ..
+   ```
+
+   In PowerShell on Windows, use:
+
+   ```powershell
+   Set-Location client
+   Copy-Item .env.example .env
+   Set-Location ..
    ```
 
    Set `VITE_API_BASE_URL` to the API root, including `/api` (for example, `http://localhost:5000/api`). The frontend does not need provider credentials.
@@ -176,8 +187,9 @@ Create `server/.env` locally; there is no checked-in backend environment example
 | `ADMIN_PASSWORD` | Password for the initial Admin account created by `npm run seed:admin`. |
 | `XPAY_SECRET_KEY` | Server-side XPay Test Mode API key. |
 | `XPAY_WEBHOOK_SECRET` | Secret used to verify XPay webhook signatures. |
-| `LOW_STOCK_CRON` | Optional cron schedule for low-stock checks; defaults to `0 9 * * *`. |
-| `ORDER_EXPIRATION_CRON` | Optional cron schedule for pending-order expiry checks; defaults to `*/5 * * * *`. |
+| `LOW_STOCK_CRON` | Optional schedule for the local Node.js low-stock scheduler; defaults to `0 9 * * *` in the Node process timezone. It does not configure the GitHub Actions schedule. |
+| `ORDER_EXPIRATION_CRON` | Optional schedule for the local Node.js order-expiration scheduler; defaults to `*/5 * * * *` in the Node process timezone. It does not configure the GitHub Actions schedule. |
+| `SCHEDULER_SECRET` | Secret bearer credential required by protected scheduled-job endpoints. Configure the same secret in the backend environment and the GitHub Actions `SCHEDULER_SECRET` secret. |
 | `ALLOW_UNPAID_ORDER_PROCESSING` | Development-only opt-in for Admin progression of unpaid orders; honored only when `NODE_ENV` is not `production`. |
 
 Frontend configuration:
@@ -187,6 +199,22 @@ Frontend configuration:
 | `VITE_API_BASE_URL` | API root used by the frontend. `client/.env.example` sets `http://localhost:5000/api`; the code uses the same value when this variable is omitted. |
 
 Vite exposes `VITE_` variables to browser code. Do not place secrets in frontend environment variables.
+
+## Scheduled jobs
+
+The repository includes two GitHub Actions workflows that call protected backend endpoints: [`.github/workflows/low-stock.yml`](../.github/workflows/low-stock.yml) and [`.github/workflows/order-expiration.yml`](../.github/workflows/order-expiration.yml). They are the scheduled-job mechanism for the Vercel deployment. Although the backend also defines `node-cron` schedulers for a standalone Node.js process, Vercel imports the Express app without running the `startServer()` entry point that starts those in-process schedulers. GitHub Actions therefore trigger the backend jobs over HTTP instead of relying on a continuously running process.
+
+| Job | Endpoint | GitHub Actions schedule | Backend behavior |
+| --- | --- | --- | --- |
+| Low-stock check | `POST /api/scheduler/low-stock` | `0 6 * * *` and `0 7 * * *` (UTC) | The backend checks the current time in `Africa/Cairo` and runs only for the trigger matching 09:00 Cairo time. The two UTC triggers account for Cairo's UTC+3 and UTC+2 offsets; the other trigger is skipped. Manual workflow dispatch is also restricted to the 09:00 Cairo hour. A database claim keyed to the Cairo calendar date prevents duplicate daily runs. When ingredients are at or below their thresholds, the backend sends an alert to `ADMIN_EMAIL`; it avoids repeat alerts until stock rises above the threshold. |
+| Pending-order expiration | `POST /api/scheduler/order-expiration` | `*/5 * * * *` (UTC) | The endpoint finds pending, unpaid orders whose expiration time has passed (orders expire 30 minutes after creation by default), restores reserved inventory transactionally, and marks eligible orders expired. It also retries eligible XPay session cancellations for cancelled or expired unpaid orders. |
+
+Both workflows can also be started manually with `workflow_dispatch`. They require these GitHub Actions repository secrets:
+
+- `VERCEL_BACKEND_URL`: backend origin; the workflow appends the appropriate `/api/scheduler/...` path.
+- `SCHEDULER_SECRET`: must match the backend `SCHEDULER_SECRET` environment variable. The workflows send it as a Bearer credential; the backend rejects scheduled-job requests if it is missing or invalid.
+
+The backend also needs its normal database configuration. Low-stock emails additionally require `ADMIN_EMAIL` and the SMTP variables listed above. The local `LOW_STOCK_CRON` and `ORDER_EXPIRATION_CRON` settings affect only the standalone Node.js schedulers, not the GitHub Actions schedules.
 
 ## API overview
 
@@ -200,15 +228,15 @@ The API is mounted under `/api`. Route groups and their verified prefixes are:
 | `/api/pizza-builder` | Builder options and pizza price calculation. |
 | `/api/orders` | Customer order creation, history, detail, tracking and eligible cancellation; Admin order listing, detail, and status updates. |
 | `/api/toppings` | Ingredient catalog and Admin inventory operations, including stock and low-stock listing. |
-| `/api/payments` | XPay checkout creation, provider webhook processing, and Admin payment reconciliation. |
+| `/api/payments` | XPay checkout creation and webhook processing; also includes an Admin-authenticated reconciliation API that is not exposed as an Admin frontend action. |
 
 See `server/routes/` for the implemented route definitions and access middleware.
 
 ## Payment integration
 
-The current integration creates an XPay hosted checkout session in **Test Mode**. Configure a Test Mode `XPAY_SECRET_KEY`, webhook signing secret, and `CLIENT_URL` on the backend, then configure XPay to deliver the supported checkout completion and asynchronous-success events to `/api/payments/xpay/webhook`.
+The current integration creates XPay hosted checkout sessions in **Test Mode**. Configure a Test Mode `XPAY_SECRET_KEY`, `XPAY_WEBHOOK_SECRET`, and `CLIENT_URL` on the backend, then configure XPay to deliver the supported checkout completion and asynchronous-success events to `/api/payments/xpay/webhook`. The browser redirect is not proof of payment; the server verifies provider data before recording payment. This repository documents a Test Mode integration and does not claim support for live payment processing.
 
-The server verifies provider data before recording a successful payment. The browser redirect is not proof of payment. Admin reconciliation also checks provider data. This setup is for development and test transactions; it is not production payment processing. Obtain and configure the provider's production credentials and production webhook settings before accepting live payments.
+The backend also provides `POST /api/payments/xpay/reconcile/:orderId` for an authenticated Admin. This API retrieves and verifies the order's existing XPay session on the server, then reconciles payment and order state under the existing payment lifecycle and inventory safeguards. It is an API capability only; there is currently no reconciliation action in the Admin frontend. It does not create a new checkout session. The Admin route still enforces authentication and authorization.
 
 ## Testing
 
