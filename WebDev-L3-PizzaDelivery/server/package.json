@@ -5,6 +5,7 @@
   "main": "index.js",
   "scripts": {
     "test": "node --test",
+    "test:integration": "node --test integration-tests/xpayPaymentRecovery.integration.js",
     "dev": "nodemon index.js",
     "seed": "node seed/seedData.js",
     "seed:admin": "node seed/createAdmin.js",
@@ -27,6 +28,7 @@
     "nodemailer": "^10.3.1"
   },
   "devDependencies": {
+    "mongodb-memory-server": "^11.4.0",
     "nodemon": "^3.1.14"
   }
 }

@@ -94,6 +94,7 @@ function makeCheckoutSession(order, overrides = {}) {
         status: "SUCCEEDED",
         paid: true,
         captured: true,
+        capturedAt: new Date(Date.now() - 1_000).toISOString(),
         amountRefunded: 0,
         refunded: false,
         refunds: [],

@@ -222,3 +222,144 @@ test("late-payment webhook expires order, restores inventory once, deduplicates,
   assert.equal(stockRestores, 3);
   assert.equal(transactionCount, 2);
 });
+
+test("delayed webhook recovers an expired order only with provider capture time and available stock", async (t) => {
+  const originals = {
+    secret: process.env.XPAY_WEBHOOK_SECRET,
+    secretKey: process.env.XPAY_SECRET_KEY,
+    fetch: global.fetch,
+    startSession: mongoose.startSession,
+    orderFindOne: Order.findOne,
+    orderUpdateOne: Order.updateOne,
+    toppingUpdateOne: Topping.updateOne,
+    eventFindOne: PaymentWebhookEvent.findOne,
+    eventCreate: PaymentWebhookEvent.create,
+  };
+  t.after(() => {
+    if (originals.secret === undefined) delete process.env.XPAY_WEBHOOK_SECRET;
+    else process.env.XPAY_WEBHOOK_SECRET = originals.secret;
+    if (originals.secretKey === undefined) delete process.env.XPAY_SECRET_KEY;
+    else process.env.XPAY_SECRET_KEY = originals.secretKey;
+    global.fetch = originals.fetch;
+    mongoose.startSession = originals.startSession;
+    Order.findOne = originals.orderFindOne;
+    Order.updateOne = originals.orderUpdateOne;
+    Topping.updateOne = originals.toppingUpdateOne;
+    PaymentWebhookEvent.findOne = originals.eventFindOne;
+    PaymentWebhookEvent.create = originals.eventCreate;
+  });
+
+  process.env.XPAY_WEBHOOK_SECRET = secret;
+  process.env.XPAY_SECRET_KEY = "sk_test_payment_recovery_test_only";
+  const userId = "507f1f77bcf86cd799439022";
+  const orderId = "507f1f77bcf86cd799439021";
+  const ingredientIds = [
+    "507f1f77bcf86cd799439023",
+    "507f1f77bcf86cd799439024",
+    "507f1f77bcf86cd799439025",
+  ];
+  const stock = new Map(ingredientIds.map((id) => [id, 10]));
+  const order = {
+    _id: orderId,
+    user: userId,
+    orderStatus: "expired",
+    expiresAt: new Date(Date.now() - 60_000),
+    inventoryReleased: true,
+    items: [{
+      quantity: 1,
+      base: { ingredientId: ingredientIds[0], name: "Base", quantity: 1 },
+      sauce: { ingredientId: ingredientIds[1], name: "Sauce", quantity: 1 },
+      cheese: { ingredientId: ingredientIds[2], name: "Cheese", quantity: 1 },
+      vegetables: [],
+    }],
+    pricing: { totalPrice: 42 },
+    statusHistory: [],
+    payment: {
+      method: "XPay",
+      status: "pending",
+      xpayPaymentId: "cs_test_recover_payment",
+      xpayCancellation: { status: "not_requested", attempts: 0, nextRetryAt: null },
+    },
+    saveCalls: 0,
+    async save() { this.saveCalls += 1; },
+  };
+  const events = new Map();
+  let reservationClaims = 0;
+  mongoose.startSession = async () => ({
+    async withTransaction(callback) { return callback(); },
+    async endSession() {},
+  });
+  Order.findOne = () => ({ session: async () => order });
+  Order.updateOne = async (filter, update) => {
+    if (filter.orderStatus !== order.orderStatus ||
+        filter.inventoryReleased !== order.inventoryReleased) return { modifiedCount: 0 };
+    if (filter.inventoryReleased === true) reservationClaims += 1;
+    order.inventoryReleased = update.$set.inventoryReleased;
+    return { modifiedCount: 1 };
+  };
+  Topping.updateOne = async (filter, update) => {
+    const current = stock.get(filter._id);
+    if (current < filter.stock.$gte) return { modifiedCount: 0 };
+    stock.set(filter._id, current + update.$inc.stock);
+    return { modifiedCount: 1 };
+  };
+  PaymentWebhookEvent.findOne = ({ eventId }) => ({ session: async () => events.get(eventId) || null });
+  PaymentWebhookEvent.create = async ([event]) => { events.set(event.eventId, event); };
+
+  const captureTime = new Date(Date.now() - 120_000).toISOString();
+  const providerSession = {
+    id: order.payment.xpayPaymentId,
+    status: "complete",
+    paymentStatus: "paid",
+    amountTotal: 4200,
+    currency: "EGP",
+    paymentIntentId: "pi_recover_test",
+    paymentIntent: {
+      id: "pi_recover_test",
+      checkoutSessionId: order.payment.xpayPaymentId,
+      status: "SUCCEEDED",
+      amount: 4200,
+      amountReceived: 4200,
+      currency: "EGP",
+      charges: [{
+        id: "ch_recover_test",
+        paymentIntentId: "pi_recover_test",
+        amount: 4200,
+        amountCaptured: 4200,
+        currency: "EGP",
+        status: "SUCCEEDED",
+        paid: true,
+        captured: true,
+        capturedAt: captureTime,
+        amountRefunded: 0,
+        refunded: false,
+        refunds: [],
+      }],
+    },
+    metadata: { orderId, userId },
+  };
+  global.fetch = async () => ({ ok: true, async text() { return JSON.stringify(providerSession); } });
+  const event = {
+    id: "evt_recover_test",
+    type: "checkout.session.completed",
+    data: { object: providerSession },
+  };
+  const rawBody = Buffer.from(JSON.stringify(event));
+  const timestamp = Math.floor(Date.now() / 1000);
+  const request = { rawBody, headers: { "xpay-signature": sign(rawBody, timestamp) } };
+
+  const response = responseRecorder();
+  await handleXPayWebhook(request, response);
+  assert.equal(response.statusCode, 200);
+  assert.equal(order.payment.status, "paid");
+  assert.equal(order.orderStatus, "confirmed");
+  assert.equal(order.inventoryReleased, false);
+  assert.deepEqual([...stock.values()], [9, 9, 9]);
+  assert.equal(reservationClaims, 1);
+
+  const duplicate = responseRecorder();
+  await handleXPayWebhook(request, duplicate);
+  assert.equal(duplicate.statusCode, 200);
+  assert.equal(reservationClaims, 1);
+  assert.deepEqual([...stock.values()], [9, 9, 9]);
+});

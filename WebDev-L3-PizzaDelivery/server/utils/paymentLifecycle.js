@@ -2,6 +2,71 @@ const AppError = require("./AppError");
 
 const ELIGIBLE_PAYMENT_STATUSES = new Set(["pending", "failed"]);
 
+function parseXPayCaptureTimestamp(value) {
+  if (typeof value !== "string") return null;
+
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(Z|([+-])(\d{2}):(\d{2}))$/i.exec(value);
+  if (!match) return null;
+
+  const [
+    , yearText, monthText, dayText, hourText, minuteText, secondText,
+    fraction = "", , zoneSign, zoneHourText, zoneMinuteText,
+  ] = match;
+  const year = Number(yearText);
+  const month = Number(monthText);
+  const day = Number(dayText);
+  const hour = Number(hourText);
+  const minute = Number(minuteText);
+  const second = Number(secondText);
+  const zoneHour = Number(zoneHourText || 0);
+  const zoneMinute = Number(zoneMinuteText || 0);
+  const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const daysInMonth = [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+  if (
+    year === 0 ||
+    (zoneSign === "-" && zoneHour === 0 && zoneMinute === 0) ||
+    month < 1 || month > 12 ||
+    day < 1 || day > daysInMonth[month - 1] ||
+    hour > 23 || minute > 59 || second > 59 ||
+    zoneHour > 23 || zoneMinute > 59
+  ) {
+    return null;
+  }
+
+  // RFC 3339 leap seconds (second 60) are intentionally rejected because
+  // JavaScript dates cannot represent them as a distinct instant.
+  const offsetMinutes = zoneSign
+    ? (zoneSign === "+" ? 1 : -1) * (zoneHour * 60 + zoneMinute)
+    : 0;
+  const wholeSecond = new Date(0);
+  wholeSecond.setUTCFullYear(year, month - 1, day);
+  wholeSecond.setUTCHours(hour, minute - offsetMinutes, second, 0);
+
+  if (!Number.isFinite(wholeSecond.getTime())) return null;
+  return { wholeSecond, fraction };
+}
+
+function compareCaptureTimestampToDate(captureTimestamp, date) {
+  const dateMilliseconds = new Date(date).getTime();
+  if (!captureTimestamp || !Number.isFinite(dateMilliseconds)) return null;
+
+  const dateWholeSecond = Math.floor(dateMilliseconds / 1000) * 1000;
+  const captureMilliseconds = captureTimestamp.wholeSecond.getTime();
+  if (captureMilliseconds !== dateWholeSecond) {
+    return captureMilliseconds < dateWholeSecond ? -1 : 1;
+  }
+
+  // Compare arbitrary RFC 3339 fractional precision without truncating it to
+  // JavaScript's millisecond precision at the expiry/processing boundary.
+  const dateFraction = String(dateMilliseconds - dateWholeSecond).padStart(3, "0");
+  const captureFraction = captureTimestamp.fraction || "0";
+  const precision = Math.max(dateFraction.length, captureFraction.length);
+  const left = captureFraction.padEnd(precision, "0");
+  const right = dateFraction.padEnd(precision, "0");
+  return left === right ? 0 : left < right ? -1 : 1;
+}
+
 function assertXPayProviderPaymentIsValid(order, checkoutSession) {
   const paymentIntent = checkoutSession?.paymentIntent;
   const expectedAmount = Math.round(
@@ -33,6 +98,7 @@ function assertXPayProviderPaymentIsValid(order, checkoutSession) {
   }
 
   let successfulChargeCount = 0;
+  let successfulCharge = null;
   for (const charge of paymentIntent.charges) {
     if (
       !charge ||
@@ -64,6 +130,7 @@ function assertXPayProviderPaymentIsValid(order, checkoutSession) {
       charge.amountCaptured === charge.amount
     ) {
       successfulChargeCount += 1;
+      successfulCharge = charge;
     }
 
     if (
@@ -108,6 +175,11 @@ function assertXPayProviderPaymentIsValid(order, checkoutSession) {
       409,
     );
   }
+
+  // Only capturedAt on the provider-verified successful Charge is eligible
+  // as evidence of capture time. Other timestamps (session/event timestamps)
+  // describe checkout or delivery, not when funds were captured.
+  return parseXPayCaptureTimestamp(successfulCharge.capturedAt);
 }
 
 function assertXPayPaymentCanBeRecorded(order, checkoutSession) {
@@ -119,7 +191,7 @@ function assertXPayPaymentCanBeRecorded(order, checkoutSession) {
     throw new AppError(message, 409);
   }
 
-  assertXPayProviderPaymentIsValid(order, checkoutSession);
+  return assertXPayProviderPaymentIsValid(order, checkoutSession);
 }
 
 function recordSuccessfulXPayPayment(order, checkoutSession, now = new Date()) {
@@ -131,7 +203,7 @@ function recordSuccessfulXPayPayment(order, checkoutSession, now = new Date()) {
     };
   }
 
-  assertXPayPaymentCanBeRecorded(order, checkoutSession);
+  const capturedAt = assertXPayPaymentCanBeRecorded(order, checkoutSession);
 
   order.payment.method = "XPay";
   order.payment.status = "paid";
@@ -140,11 +212,20 @@ function recordSuccessfulXPayPayment(order, checkoutSession, now = new Date()) {
     checkoutSession.paymentIntent?.id || checkoutSession.paymentIntentId;
   if (transactionId) order.payment.xpayTransactionId = transactionId;
 
+  const captureIsNotFuture = Boolean(
+    capturedAt && compareCaptureTimestampToDate(capturedAt, now) <= 0,
+  );
+  const beforeExpiryByProviderTime = Boolean(
+    captureIsNotFuture && order.expiresAt &&
+    compareCaptureTimestampToDate(capturedAt, order.expiresAt) < 0,
+  );
+  const expiredButReleased =
+    order.orderStatus === "expired" && order.inventoryReleased === true;
   const canConfirm =
     order.orderStatus === "pending" &&
     order.inventoryReleased === false &&
     order.expiresAt &&
-    new Date(order.expiresAt).getTime() > now.getTime();
+    beforeExpiryByProviderTime;
 
   if (canConfirm) {
     order.orderStatus = "confirmed";
@@ -154,6 +235,15 @@ function recordSuccessfulXPayPayment(order, checkoutSession, now = new Date()) {
       note: "Payment confirmed successfully by XPay webhook",
     });
     return { confirmed: true, requiresReview: false };
+  }
+
+  if (expiredButReleased && beforeExpiryByProviderTime) {
+    return {
+      confirmed: false,
+      requiresReview: false,
+      recoverExpiredOrder: true,
+      capturedAt,
+    };
   }
 
   const expiredPendingOrder =
@@ -170,7 +260,9 @@ function recordSuccessfulXPayPayment(order, checkoutSession, now = new Date()) {
     });
   }
 
-  const reviewReason = expiredPendingOrder
+  const reviewReason = !captureIsNotFuture
+    ? "XPay capture timestamp is missing, invalid, or later than processing time; manual reconciliation is required."
+    : expiredPendingOrder
     ? "Payment arrived after the order expiration time; the order expired and requires payment reconciliation."
     : "Payment received after order cancellation, expiration, or inventory release; manual reconciliation is required.";
   order.payment.xpayCancellation.status = "requires_review";
@@ -188,9 +280,36 @@ function recordSuccessfulXPayPayment(order, checkoutSession, now = new Date()) {
 async function processSuccessfulXPayPayment(
   order,
   checkoutSession,
-  { now = new Date(), session, restoreOrderStock } = {},
+  { now = new Date(), session, restoreOrderStock, reserveExpiredOrderStock } = {},
 ) {
   const result = recordSuccessfulXPayPayment(order, checkoutSession, now);
+  if (result.recoverExpiredOrder) {
+    if (typeof reserveExpiredOrderStock !== "function") {
+      result.requiresReview = true;
+      result.reviewReason = "Payment was captured before expiration, but inventory recovery is unavailable; manual review is required.";
+    } else {
+      const reserved = await reserveExpiredOrderStock(order, session);
+      if (reserved) {
+        order.orderStatus = "confirmed";
+        order.statusHistory.push({
+          status: "confirmed",
+          changedAt: now,
+          note: "Payment captured before expiration; inventory safely re-reserved after delayed XPay notification",
+        });
+        result.confirmed = true;
+        result.requiresReview = false;
+        result.recovered = true;
+      } else {
+        result.requiresReview = true;
+        result.reviewReason = "Payment was captured before expiration, but inventory is no longer available; manual review is required.";
+      }
+    }
+  }
+  if (result.requiresReview && result.reviewReason) {
+    order.payment.xpayCancellation.status = "requires_review";
+    order.payment.xpayCancellation.reviewReason = result.reviewReason;
+    order.payment.xpayCancellation.nextRetryAt = null;
+  }
   if (result.restoreInventory) {
     if (typeof restoreOrderStock !== "function") {
       throw new Error("Inventory restoration handler is required for an expired paid order");

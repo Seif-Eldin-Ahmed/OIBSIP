@@ -2,7 +2,10 @@ const mongoose = require("mongoose");
 
 const Order = require("../models/Order");
 const PaymentWebhookEvent = require("../models/PaymentWebhookEvent");
-const { restoreOrderStock } = require("./orderController");
+const {
+  restoreOrderStock,
+  reserveExpiredOrderStock,
+} = require("./orderController");
 const AppError = require("../utils/AppError");
 
 const {
@@ -26,6 +29,7 @@ const {
 const reconcileXPayPayment =
   createXPayReconciliationService({
     restoreStock: restoreOrderStock,
+    reserveExpiredOrderStock,
   });
 
 // ==========================================
@@ -399,6 +403,7 @@ async function handleXPayWebhook(req, res) {
                     {
                       session: mongoSession,
                       restoreOrderStock,
+                      reserveExpiredOrderStock,
                     },
                   );
 

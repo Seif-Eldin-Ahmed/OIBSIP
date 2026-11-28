@@ -65,6 +65,7 @@ const nextStatuses = { pending: ['confirmed', 'cancelled'], confirmed: ['prepari
 
 export function CustomerOrderDetailPage({ orderId }) {
   const data = useOrder(orderId)
+  const { user } = useAuth()
   const [busy, setBusy] = useState(false); const [checkoutBusy, setCheckoutBusy] = useState(false); const [message, setMessage] = useState(''); const [error, setError] = useState('')
   const [currentTime, setCurrentTime] = useState(0)
   useEffect(() => {
@@ -82,6 +83,11 @@ export function CustomerOrderDetailPage({ orderId }) {
       let checkoutTarget
       try { checkoutTarget = new URL(checkoutUrl) } catch { throw new Error('The server did not return a valid XPay checkout URL.') }
       if (checkoutTarget.protocol !== 'https:') throw new Error('The server did not return a secure XPay checkout URL.')
+      try {
+        sessionStorage.setItem(`pomodoro-pending-order:${user.id}`, order._id)
+      } catch {
+        throw new Error('Could not save this order for the payment return. Please enable session storage and try again.')
+      }
       window.location.assign(checkoutTarget.href)
     } catch (cause) {
       setError(cause.message || 'Unable to start XPay checkout. Please try again.')

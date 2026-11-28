@@ -118,6 +118,7 @@ function createXPayReconciliationService({
   retrieveSession = retrieveCheckoutSession,
   processPayment = processSuccessfulXPayPayment,
   restoreStock,
+  reserveExpiredOrderStock,
 } = {}) {
   if (typeof restoreStock !== "function") {
     throw new TypeError("An order stock restoration handler is required");
@@ -183,6 +184,7 @@ function createXPayReconciliationService({
           {
             session: mongoSession,
             restoreOrderStock: restoreStock,
+            reserveExpiredOrderStock,
           },
         );
 

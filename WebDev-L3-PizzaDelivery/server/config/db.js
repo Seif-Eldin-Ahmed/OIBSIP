@@ -1,10 +1,11 @@
 const mongoose = require("mongoose");
+const PaymentWebhookEvent = require("../models/PaymentWebhookEvent");
 
 let connectionPromise = null;
 
 function connectDB() {
   if (mongoose.connection.readyState === 1) {
-    return Promise.resolve(mongoose.connection);
+    return PaymentWebhookEvent.init().then(() => mongoose.connection);
   }
 
   if (connectionPromise) {
@@ -22,6 +23,11 @@ function connectDB() {
     .connect(uri, {
       maxPoolSize: 5,
       serverSelectionTimeoutMS: 10000,
+    })
+    .then(() => {
+      // Keep database readiness closed until the webhook event uniqueness
+      // index has finished initializing. Model.init() is idempotent.
+      return PaymentWebhookEvent.init();
     })
     .then(() => {
       console.log("MongoDB connected successfully!");

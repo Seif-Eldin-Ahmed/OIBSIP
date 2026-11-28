@@ -129,6 +129,63 @@ async function restoreOrderStock(order, session) {
   return true;
 }
 
+// Re-reserve inventory for an expired order only while its release marker can
+// be atomically claimed. The caller must run this in the payment transaction.
+async function reserveExpiredOrderStock(order, session) {
+  const claim = await Order.updateOne(
+    {
+      _id: order._id,
+      orderStatus: "expired",
+      inventoryReleased: true,
+      "payment.status": { $in: ["pending", "failed"] },
+    },
+    { $set: { inventoryReleased: false } },
+    { session },
+  );
+
+  if (claim.modifiedCount === 0) return false;
+
+  const reserved = [];
+  for (const [ingredientId, ingredient] of getInventoryRequirements(order.items)) {
+    const result = await Topping.updateOne(
+      {
+        _id: ingredientId,
+        isAvailable: true,
+        stock: { $gte: ingredient.quantity },
+      },
+      { $inc: { stock: -ingredient.quantity } },
+      { session },
+    );
+
+    if (result.modifiedCount === 0) {
+      for (const item of reserved) {
+        const restored = await Topping.updateOne(
+          { _id: item.ingredientId },
+          { $inc: { stock: item.quantity } },
+          { session },
+        );
+        if (restored.modifiedCount === 0) {
+          throw new AppError("Could not roll back partial inventory reservation", 500);
+        }
+      }
+      const release = await Order.updateOne(
+        { _id: order._id, orderStatus: "expired", inventoryReleased: false },
+        { $set: { inventoryReleased: true } },
+        { session },
+      );
+      if (release.modifiedCount === 0) {
+        throw new AppError("Could not release failed inventory recovery claim", 500);
+      }
+      order.inventoryReleased = true;
+      return false;
+    }
+    reserved.push({ ingredientId, quantity: ingredient.quantity });
+  }
+
+  order.inventoryReleased = false;
+  return true;
+}
+
 // 1. Create a new order
 async function createOrder(req, res, next) {
   let session;
@@ -854,4 +911,5 @@ module.exports = {
   updateOrderStatus,
   ALLOWED_STATUS_TRANSITIONS,
   restoreOrderStock,
+  reserveExpiredOrderStock,
 };

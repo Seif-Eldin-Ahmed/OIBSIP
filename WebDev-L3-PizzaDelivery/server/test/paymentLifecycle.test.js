@@ -1,6 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const {
+  assertXPayProviderPaymentIsValid,
   recordSuccessfulXPayPayment,
   processSuccessfulXPayPayment,
 } = require("../utils/paymentLifecycle");
@@ -8,7 +9,7 @@ const Order = require("../models/Order");
 
 const now = new Date("2026-11-21T12:00:00.000Z");
 
-function successfulSession() {
+function successfulSession(capturedAt = new Date(now.getTime() - 120_000).toISOString()) {
   return {
     id: "cs_1",
     paymentStatus: "paid",
@@ -31,6 +32,7 @@ function successfulSession() {
         status: "SUCCEEDED",
         paid: true,
         captured: true,
+        capturedAt,
         amountRefunded: 0,
         refunded: false,
         refunds: [],
@@ -82,6 +84,7 @@ test("late payment for cancelled and expired orders records payment and requires
       session.paymentIntentId = "pi_late";
       session.paymentIntent.checkoutSessionId = session.id;
       session.paymentIntent.charges[0].paymentIntentId = "pi_late";
+      session.paymentIntent.charges[0].capturedAt = new Date(now.getTime() + 120_000).toISOString();
       const result = recordSuccessfulXPayPayment(current, session, now);
       assert.equal(result.confirmed, false);
       assert.equal(result.requiresReview, true);
@@ -111,7 +114,7 @@ test("payment received after expiresAt expires pending order and requests one in
   const transaction = { id: "transaction-session" };
   const result = await processSuccessfulXPayPayment(
     current,
-    successfulSession(),
+    successfulSession(now.toISOString()),
     {
       now,
       session: transaction,
@@ -143,7 +146,7 @@ test("expired payment with already released inventory never restores inventory a
   let restoreCalls = 0;
   const result = await processSuccessfulXPayPayment(
     current,
-    successfulSession(),
+    successfulSession(now.toISOString()),
     { restoreOrderStock: async () => { restoreCalls += 1; } },
   );
   assert.equal(result.restoreInventory, false);
@@ -186,6 +189,199 @@ test("already recorded payment is idempotent and leaves cancellation history int
   assert.equal(result.alreadyPaid, true);
   assert.equal(result.requiresReview, true);
   assert.equal(current.payment.xpayCancellation.reviewReason, "manual review");
+});
+
+test("provider capture before expiry permits a delayed expired-order recovery when inventory can be reserved", async () => {
+  const current = order({ orderStatus: "expired", inventoryReleased: true, expiresAt: new Date(now.getTime() - 60_000) });
+  let reserveCalls = 0;
+  const result = await processSuccessfulXPayPayment(current, successfulSession(), {
+    now,
+    reserveExpiredOrderStock: async (target, session) => {
+      reserveCalls += 1;
+      target.inventoryReleased = false;
+      assert.equal(session, undefined);
+      return true;
+    },
+  });
+  assert.equal(result.recovered, true);
+  assert.equal(current.orderStatus, "confirmed");
+  assert.equal(current.payment.status, "paid");
+  assert.equal(current.inventoryReleased, false);
+  assert.equal(current.payment.xpayCancellation.status, "not_requested");
+  assert.equal(reserveCalls, 1);
+});
+
+test("strict capture timestamp validation rejects impossible dates, times, offsets, and leap seconds", () => {
+  const invalidTimestamps = [
+    "2026-02-30T11:00:00Z",
+    "2025-02-29T11:00:00Z",
+    "2026-11-21T24:00:00Z",
+    "2026-11-21T11:60:00Z",
+    "2026-11-21T11:00:60Z",
+    "2026-11-21T11:00:00+24:00",
+    "2026-11-21T11:00:00-00:60",
+    "2026-11-21T11:00:00-00:00",
+    "2026-11-21T11:00:00+01:60",
+    "0000-01-01T00:00:00Z",
+  ];
+
+  for (const capturedAt of invalidTimestamps) {
+    assert.equal(
+      assertXPayProviderPaymentIsValid(order(), successfulSession(capturedAt)),
+      null,
+      `${capturedAt} must not yield capture-time proof`,
+    );
+    const current = order();
+    const result = recordSuccessfulXPayPayment(current, successfulSession(capturedAt), now);
+    assert.equal(result.requiresReview, true, `${capturedAt} must require review`);
+    assert.equal(current.payment.status, "paid");
+    assert.equal(current.orderStatus, "pending");
+  }
+});
+
+test("unknown-offset and year-zero timestamps cannot recover expired orders", async () => {
+  for (const capturedAt of [
+    "2026-11-21T11:00:00-00:00",
+    "0000-01-01T00:00:00Z",
+  ]) {
+    const current = order({
+      orderStatus: "expired",
+      inventoryReleased: true,
+      expiresAt: new Date(now.getTime() - 60_000),
+    });
+    let reserveCalls = 0;
+    const result = await processSuccessfulXPayPayment(
+      current,
+      successfulSession(capturedAt),
+      {
+        now,
+        reserveExpiredOrderStock: async () => {
+          reserveCalls += 1;
+          return true;
+        },
+      },
+    );
+
+    assert.equal(result.requiresReview, true);
+    assert.equal(current.payment.status, "paid");
+    assert.equal(current.payment.xpayCancellation.status, "requires_review");
+    assert.equal(current.orderStatus, "expired");
+    assert.equal(current.inventoryReleased, true);
+    assert.equal(reserveCalls, 0);
+  }
+});
+
+test("valid leap-year capture date authorizes confirmation before expiry", () => {
+  const leapNow = new Date("2024-02-29T12:00:00.000Z");
+  const current = order({
+    expiresAt: new Date("2024-03-01T00:00:00.000Z"),
+  });
+  const result = recordSuccessfulXPayPayment(
+    current,
+    successfulSession("2024-02-29T11:59:59.999Z"),
+    leapNow,
+  );
+  assert.equal(result.confirmed, true);
+  assert.equal(current.orderStatus, "confirmed");
+});
+
+test("positive and negative RFC 3339 offsets compare as the same instant", async (t) => {
+  for (const capturedAt of [
+    "2026-11-21T15:00:00+03:00",
+    "2026-11-21T07:00:00-05:00",
+  ]) {
+    await t.test(capturedAt, () => {
+      const current = order({ expiresAt: new Date("2026-11-21T12:00:01.000Z") });
+      const result = recordSuccessfulXPayPayment(
+        current,
+        successfulSession(capturedAt),
+        now,
+      );
+      assert.equal(result.confirmed, true);
+      assert.equal(current.orderStatus, "confirmed");
+    });
+  }
+});
+
+test("future capture timestamp on a pending order is paid but not confirmed", () => {
+  const current = order({ expiresAt: new Date(now.getTime() + 10 * 60_000) });
+  const result = recordSuccessfulXPayPayment(
+    current,
+    successfulSession(new Date(now.getTime() + 1).toISOString()),
+    now,
+  );
+  assert.equal(result.confirmed, false);
+  assert.equal(result.requiresReview, true);
+  assert.equal(current.payment.status, "paid");
+  assert.equal(current.orderStatus, "pending");
+  assert.equal(current.payment.xpayCancellation.status, "requires_review");
+});
+
+test("future capture timestamp on an expired order cannot recover inventory", async () => {
+  const current = order({
+    orderStatus: "expired",
+    inventoryReleased: true,
+    expiresAt: new Date(now.getTime() - 60_000),
+  });
+  let reserveCalls = 0;
+  const result = await processSuccessfulXPayPayment(
+    current,
+    successfulSession(new Date(now.getTime() + 1).toISOString()),
+    {
+      now,
+      reserveExpiredOrderStock: async () => { reserveCalls += 1; return true; },
+    },
+  );
+  assert.equal(result.requiresReview, true);
+  assert.equal(current.payment.status, "paid");
+  assert.equal(current.orderStatus, "expired");
+  assert.equal(current.inventoryReleased, true);
+  assert.equal(reserveCalls, 0);
+});
+
+test("pre-expiry payment with unavailable inventory stays expired and requires review", async () => {
+  const current = order({ orderStatus: "expired", inventoryReleased: true, expiresAt: new Date(now.getTime() - 60_000) });
+  const result = await processSuccessfulXPayPayment(current, successfulSession(), {
+    now,
+    reserveExpiredOrderStock: async () => false,
+  });
+  assert.equal(result.requiresReview, true);
+  assert.equal(current.orderStatus, "expired");
+  assert.equal(current.inventoryReleased, true);
+  assert.equal(current.payment.xpayCancellation.status, "requires_review");
+});
+
+test("capture after expiry and missing or unreliable capture time remain under review", async (t) => {
+  for (const [label, timestamp] of [
+    ["after expiry", new Date(now.getTime()).toISOString()],
+    ["missing", null],
+    ["unreliable", "2026-11-21T12:00:00"],
+  ]) {
+    await t.test(label, async () => {
+      const current = order({ orderStatus: "expired", inventoryReleased: true, expiresAt: new Date(now.getTime() - 60_000) });
+      let reserveCalls = 0;
+      const session = successfulSession(timestamp);
+      const result = await processSuccessfulXPayPayment(current, session, {
+        now,
+        reserveExpiredOrderStock: async () => { reserveCalls += 1; return true; },
+      });
+      assert.equal(result.requiresReview, true);
+      assert.equal(current.orderStatus, "expired");
+      assert.equal(current.inventoryReleased, true);
+      assert.equal(reserveCalls, 0);
+    });
+  }
+});
+
+test("a failed atomic recovery claim prevents confirmation", async () => {
+  const current = order({ orderStatus: "expired", inventoryReleased: true, expiresAt: new Date(now.getTime() - 60_000) });
+  const result = await processSuccessfulXPayPayment(current, successfulSession(), {
+    now,
+    reserveExpiredOrderStock: async () => false,
+  });
+  assert.equal(result.confirmed, false);
+  assert.equal(current.orderStatus, "expired");
+  assert.equal(current.inventoryReleased, true);
 });
 
 for (const status of ["refunded", "processing", ""]) {

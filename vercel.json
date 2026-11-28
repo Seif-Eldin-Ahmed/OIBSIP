@@ -13,7 +13,8 @@
     },
     "server": {
       "root": "WebDev-L3-PizzaDelivery/server",
-      "framework": "express"
+      "framework": "express",
+      "installCommand": "npm install --omit=dev"
     }
   },
   "rewrites": [
