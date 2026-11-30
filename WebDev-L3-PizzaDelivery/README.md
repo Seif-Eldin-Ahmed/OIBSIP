@@ -69,33 +69,74 @@ The frontend is a React application built with Vite. The Express API uses MongoD
 
 ## Screenshots
 
-No reviewed application screenshots are currently included in the repository. Screenshots can be added later after they have been captured and reviewed.
+### Customer Experience
+
+#### Homepage
+
+![Customer Homepage](screenshots/01-homepage.png)
+
+#### Pizza Builder
+
+![Pizza Builder](screenshots/02-pizza-builder.png)
+
+#### Cart and Checkout
+
+![Cart and Checkout](screenshots/03-cart-checkout.png)
+
+#### Order Details and Tracking
+
+![Customer Order Details](screenshots/04-order-details.png)
+
+### Admin Dashboard
+
+#### Dashboard Overview
+
+![Admin Dashboard](screenshots/05-admin-dashboard.png)
+
+#### Inventory Management
+
+![Admin Inventory](screenshots/06-admin-inventory.png)
 
 ## Project structure
 
 ```text
 .
-├── client/
-│   ├── public/images/pizzas/   # Optimized WebP pizza images
-│   ├── src/
-│   │   ├── components/         # Shared UI components
-│   │   ├── context/            # Auth, cart, and navigation state
-│   │   ├── layouts/            # App shell and navigation
-│   │   ├── pages/              # Customer, Admin, and preview screens
-│   │   ├── services/           # API client
-│   │   └── styles/             # Application styles
-│   ├── .env.example
-│   └── package.json
-└── server/
-    ├── config/                 # Database connection
-    ├── controllers/            # API handlers
-    ├── middleware/             # Auth, rate limits, and errors
-    ├── models/                 # Mongoose models
-    ├── routes/                 # Express route groups
-    ├── seed/                   # Data and Admin seed utilities
-    ├── services/               # XPay and scheduled services
-    ├── test/                   # Node test runner suites
-    └── package.json
+|-- screenshots/
+|   |-- 01-homepage.png
+|   |-- 02-pizza-builder.png
+|   |-- 03-cart-checkout.png
+|   |-- 04-order-details.png
+|   |-- 05-admin-dashboard.png
+|   `-- 06-admin-inventory.png
+|-- README.md
+|-- client/
+|   |-- public/images/pizzas/   # Optimized WebP pizza images
+|   |-- src/
+|   |   |-- assets/
+|   |   |-- components/         # Shared UI components
+|   |   |-- context/            # Auth, cart, and navigation state
+|   |   |-- layouts/            # App shell and navigation
+|   |   |-- pages/              # Customer, Admin, and preview screens
+|   |   |   `-- preview/
+|   |   |-- services/           # API client
+|   |   |-- styles/             # Application styles
+|   |   `-- utils/
+|   |-- test/
+|   |-- .env.example
+|   `-- package.json
+`-- server/
+    |-- api/
+    |-- config/                 # Database connection
+    |-- controllers/            # API handlers
+    |-- integration-tests/
+    |-- middleware/             # Auth, rate limits, and errors
+    |-- models/                 # Mongoose models
+    |-- routes/                 # Express route groups
+    |-- seed/                   # Data and Admin seed utilities
+    |-- services/               # XPay and scheduled services
+    |-- test/                   # Node test runner suites
+    |-- utils/
+    `-- package.json
 ```
 
 ## Prerequisites
