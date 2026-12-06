@@ -1,5 +1,8 @@
 require("dotenv").config();
 
+const configureLocalDns = require("./config/localDns");
+configureLocalDns({ isLocalStartup: require.main === module });
+
 const app = require("./app");
 const connectDB = require("./config/db");
 const startLowStockScheduler = require("./services/lowStockScheduler");

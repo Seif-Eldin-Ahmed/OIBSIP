@@ -236,6 +236,7 @@
 }
 .rail-item.active {
   font-weight: 700;
+  border-radius: 0 8px 8px 0;
 }
 .rail-item > i {
   position: absolute;
@@ -244,6 +245,16 @@
   height: 5px;
   border-radius: 50%;
   background: var(--accent);
+}
+.app-shell .rail-item > .active-rail-indicator {
+  display: block;
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: 3px;
+  border-radius: 4px;
+  background: var(--accent);
+  pointer-events: none;
 }
 .rail-help {
   margin-top: auto;
@@ -2739,3 +2750,54 @@
     flex-direction: row;
   }
 }
+
+.demo-banner {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 18px;
+  padding: 11px 18px;
+  background: #faeee7;
+  border-bottom: 1px solid #ebd5c8;
+  color: #713d2b;
+  font-size: 11px;
+}
+.demo-banner strong { letter-spacing: .08em; }
+.header-demo {
+  padding: 9px 13px;
+  border: 1px solid var(--accent);
+  border-radius: 30px;
+  color: var(--accent-dark);
+  text-decoration: none;
+  font-size: 10px;
+  font-weight: 700;
+}
+.demo-experience .admin-product-bottom div,
+.demo-experience .inventory-data-table .table-actions,
+.demo-experience .compact-form { display: none !important; }
+.demo-experience .admin-product-bottom::after,
+.demo-experience .inventory-data-table td:last-child::after,
+.demo-experience .admin-detail-columns .detail-panel:last-child::after {
+  content: "Unavailable in Demo Mode · read only";
+  color: var(--muted);
+  font-size: 10px;
+}
+.demo-experience .admin-overview-actions small { color: var(--muted); }
+.demo-experience .admin-overview-actions a:first-child small { }
+@media (max-width: 720px) {
+  .demo-banner { flex-direction: column; gap: 3px; align-items: flex-start; font-size: 9px; }
+  .header-demo { padding: 8px; font-size: 8px; }
+}
+.demo-experience .page-heading > .primary-action,
+.demo-experience .page-heading > button { pointer-events: none; opacity: .55; }
+.demo-experience .page-heading > button::after { content: " · unavailable"; }
+.demo-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 22px 0 30px;
+}
+.demo-stats-grid article { display: grid; gap: 8px; padding: 18px; background: var(--surface); border: 1px solid var(--line); border-radius: 5px; }
+.demo-stats-grid span { color: var(--muted); font-size: 9px; letter-spacing: .08em; }
+.demo-stats-grid strong { font: 600 24px var(--serif); }
+@media (max-width: 720px) { .demo-stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

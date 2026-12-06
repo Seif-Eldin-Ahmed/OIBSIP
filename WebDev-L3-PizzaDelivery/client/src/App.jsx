@@ -178,6 +178,12 @@ function ProductionRouter() {
         <AdminOverviewPage />
       </RequireRole>
     );
+  else if (route === "/admin-demo") page = <AdminOverviewPage />;
+  else if (route === "/admin-demo/orders") page = <AdminOrdersPage />;
+  else if (route.startsWith("/admin-demo/orders/"))
+    page = <AdminOrderDetailPage orderId={decodeURIComponent(route.slice("/admin-demo/orders/".length))} />;
+  else if (route === "/admin-demo/pizzas") page = <AdminPizzasPage />;
+  else if (route === "/admin-demo/inventory") page = <AdminInventoryPage />;
   else if (route === "/admin/orders")
     page = (
       <RequireRole role="admin">

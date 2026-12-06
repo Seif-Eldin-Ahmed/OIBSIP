@@ -1,3 +1,4 @@
+import { adminDemoResponse, isAdminDemoPath } from './admin-demo-data.js'
 const LOCAL_API_BASE = 'http://localhost:5000/api'
 const configuredApiBase = import.meta.env.VITE_API_BASE_URL?.trim()
 const API_BASE = (configuredApiBase || (import.meta.env.DEV ? LOCAL_API_BASE : '/api')).replace(/\/$/, '')
@@ -64,6 +65,11 @@ async function refreshAccessToken() {
 }
 
 export async function apiRequest(path, options = {}) {
+  if (isAdminDemoPath()) {
+    const method = (options.method || 'GET').toUpperCase()
+    if (method !== 'GET' && method !== 'HEAD') throw new Error('This action is unavailable in Demo Mode. The experience is read-only.')
+    return adminDemoResponse(path)
+  }
   assertApiBaseConfigured()
 
   const { method = 'GET', body, auth = true, retry = true, headers = {} } = options

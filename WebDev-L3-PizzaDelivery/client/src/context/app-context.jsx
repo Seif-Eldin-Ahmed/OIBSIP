@@ -1,6 +1,7 @@
 /* eslint react-refresh/only-export-components: off */
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { apiRequest, refreshSession, setAccessToken } from '../services/api.js'
+import { isAdminDemoPath } from '../services/admin-demo-data.js'
 
 const AuthContext = createContext(null)
 const NavigationContext = createContext(null)
@@ -25,9 +26,10 @@ export function useCart() {
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
-  const [ready, setReady] = useState(false)
+  const [ready, setReady] = useState(isAdminDemoPath)
   useEffect(() => {
     let active = true
+    if (isAdminDemoPath()) return () => { active = false }
     const expireSession = () => { if (active) setUser(null) }
     window.addEventListener('pomodoro:session-expired', expireSession)
     refreshSession().then((payload) => {
@@ -78,10 +80,15 @@ export function useNavigation() {
 
 export function AppLink({ to, children, className, onClick, ...props }) {
   const { navigate } = useNavigation()
-  return <a href={to} className={className} onClick={(event) => {
+  const destination = isAdminDemoPath() && to.startsWith('/admin') ? to.replace(/^\/admin/, '/admin-demo') : to
+  return <a href={destination} className={className} onClick={(event) => {
     onClick?.(event)
     if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return
     event.preventDefault()
-    navigate(to)
+    if (isAdminDemoPath() && !destination.startsWith('/admin-demo')) {
+      window.location.assign(destination)
+      return
+    }
+    navigate(destination)
   }} {...props}>{children}</a>
 }

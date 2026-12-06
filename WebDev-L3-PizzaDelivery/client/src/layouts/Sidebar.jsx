@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { AppLink, useAuth, useNavigation } from '../context/app-context.jsx'
+import { isAdminDemoPath } from '../services/admin-demo-data.js'
 
 const customerLinks = [
   { to: '/', label: 'Home', icon: 'home' }, { to: '/menu', label: 'Pizza menu', icon: 'pizza-slice' }, { to: '/builder', label: 'Build a pizza', icon: 'sparkle' }, { to: '/cart', label: 'Your bag', icon: 'bag' },
@@ -26,16 +27,30 @@ export function SidebarIcon({ name }) {
   return <svg className="rail-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">{sidebarIconShapes[name]}</svg>
 }
 
-function isActive(path, to) { return to === '/' ? path === '/' : to === '/admin' ? path === '/admin' : path === to || path.startsWith(`${to}/`) }
+function isActive(path, to) {
+  const routePath = path === '/admin-demo'
+    ? '/admin'
+    : path.startsWith('/admin-demo/')
+      ? path.replace('/admin-demo', '/admin')
+      : path
+
+  return to === '/'
+    ? routePath === '/'
+    : to === '/admin'
+      ? routePath === '/admin'
+      : routePath === to || routePath.startsWith(`${to}/`)
+}
 
 export function Sidebar() {
-  const { user } = useAuth()
+  const { user: authUser } = useAuth()
   const { path } = useNavigation()
   const [mobileOpen, setMobileOpen] = useState(false)
+  const demo = isAdminDemoPath()
+  const user = demo ? null : authUser
   const groups = [
     { title: 'Shop & customize', note: 'ORDERING', entries: customerLinks },
     { title: user ? (user.role === 'admin' ? 'Admin account' : 'Your account') : 'Your account', note: user ? 'ACCOUNT' : 'SIGN IN', entries: user ? (user.role === 'admin' ? [{ to: '/admin', label: 'Admin overview', icon: 'account' }] : accountLinks) : [{ to: '/login', label: 'Sign in', icon: 'signin' }, { to: '/register', label: 'Create account', icon: 'add' }] },
-    ...(user?.role === 'admin' ? [{ title: 'Restaurant tools', note: 'ADMIN', entries: adminLinks }] : []),
+    ...(user?.role === 'admin' || demo ? [{ title: demo ? 'Demo restaurant tools' : 'Restaurant tools', note: demo ? 'DEMO' : 'ADMIN', entries: adminLinks }] : []),
   ]
   const closeMobile = () => setMobileOpen(false)
   return <aside className={`app-rail ${mobileOpen ? 'mobile-open' : ''}`}>
@@ -50,5 +65,8 @@ export function Sidebar() {
 
 function NavGroup({ title, note, entries, path, closeMobile }) {
   const [expanded, setExpanded] = useState(true)
-  return <section className="rail-group"><button className="rail-group-heading" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}><span><b>{title}</b><small>{note}</small></span><i>{expanded ? '−' : '+'}</i></button>{expanded && <div className="rail-items">{entries.map((entry) => <AppLink key={entry.to} to={entry.to} aria-current={isActive(path.split('?')[0], entry.to) ? 'page' : undefined} onClick={closeMobile} className={`rail-item ${isActive(path.split('?')[0], entry.to) ? 'active' : ''}`}><span><SidebarIcon name={entry.icon} /></span>{entry.label}{isActive(path.split('?')[0], entry.to) && <i />}</AppLink>)}</div>}</section>
+  return <section className="rail-group"><button className="rail-group-heading" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}><span><b>{title}</b><small>{note}</small></span><i>{expanded ? '−' : '+'}</i></button>{expanded && <div className="rail-items">{entries.map((entry) => {
+    const active = isActive(path.split('?')[0], entry.to)
+    return <AppLink key={entry.to} to={entry.to} aria-current={active ? 'page' : undefined} onClick={closeMobile} className={`rail-item ${active ? 'active' : ''}`}><span><SidebarIcon name={entry.icon} /></span>{active && <span className="active-rail-indicator" aria-hidden="true" />}{entry.label}{active && <i />}</AppLink>
+  })}</div>}</section>
 }

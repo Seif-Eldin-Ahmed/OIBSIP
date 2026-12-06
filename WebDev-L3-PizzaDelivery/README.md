@@ -8,6 +8,7 @@ A full-stack pizza ordering and delivery management platform with separate custo
 
 - [Overview](#overview)
 - [Features](#features)
+- [Admin Demo Mode](#admin-demo-mode)
 - [Technology stack](#technology-stack)
 - [Screenshots](#screenshots)
 - [Project structure](#project-structure)
@@ -46,6 +47,8 @@ The frontend is a React application built with Vite. The Express API uses MongoD
 - Browse and filter ingredient inventory, adjust stock, set low-stock thresholds, and deactivate or permanently delete ingredients.
 - Receive scheduled low-stock email alerts when mail settings are configured.
 
+The project also includes a separate, read-only [Admin Demo Mode](#admin-demo-mode).
+
 ### Payment and order lifecycle
 
 - Create an order with server-side price validation and transactional ingredient-stock reservation.
@@ -55,17 +58,39 @@ The frontend is a React application built with Vite. The Express API uses MongoD
 - Expire pending unpaid orders on a schedule and restore reserved stock when eligible orders are cancelled or expire.
 - Track orders through pending, confirmed, preparing, out for delivery, and delivered states.
 
+## Admin Demo Mode
+
+### Overview
+
+Admin Demo is publicly accessible without an Admin login. It uses fictional sample data stored in the client and is separate from the authenticated Admin dashboard.
+
+### Available Pages
+
+- `/admin-demo` — Admin overview.
+- `/admin-demo/orders` — Sample orders.
+- `/admin-demo/orders/:id` — Sample order details.
+- `/admin-demo/pizzas` — Sample pizza catalog.
+- `/admin-demo/inventory` — Sample inventory.
+
+### Read-only Behavior
+
+The Demo serves fictional client-side fixtures for read requests and rejects write requests. Demo actions do not modify production data, and these client-side routes do not add backend API endpoints.
+
+### Screenshots
+
+The proposed Demo screenshots are not present in the repository yet: `screenshots/07-admin-demo-overview.png` and `screenshots/08-admin-demo-inventory.png`.
+
 ## Technology stack
 
-| Area | Technologies |
-| --- | --- |
-| Frontend | React 19, Vite 8, JavaScript, CSS |
-| Backend | Node.js, Express 5 |
-| Database | MongoDB, Mongoose |
-| Authentication | JSON Web Tokens, HTTP-only refresh cookies, bcryptjs |
-| Payments | XPay hosted checkout and webhook integration (Test Mode) |
-| Supporting services | Nodemailer, node-cron |
-| Image assets | Optimized WebP pizza images |
+| Area                | Technologies                                             |
+| ------------------- | -------------------------------------------------------- |
+| Frontend            | React 19, Vite 8, JavaScript, CSS                        |
+| Backend             | Node.js, Express 5                                       |
+| Database            | MongoDB, Mongoose                                        |
+| Authentication      | JSON Web Tokens, HTTP-only refresh cookies, bcryptjs     |
+| Payments            | XPay hosted checkout and webhook integration (Test Mode) |
+| Supporting services | Nodemailer, node-cron                                    |
+| Image assets        | Optimized WebP pizza images                              |
 
 ## Screenshots
 
@@ -97,6 +122,16 @@ The frontend is a React application built with Vite. The Express API uses MongoD
 
 ![Admin Inventory](screenshots/06-admin-inventory.png)
 
+### Admin Demo
+
+#### Dashboard Overview
+
+![Admin Demo Dashboard](screenshots/07-admin-demo-overview.png)
+
+#### Inventory Overview
+
+![Admin Demo Inventory](screenshots/08-admin-demo-inventory.png)
+
 ## Project structure
 
 ```text
@@ -116,9 +151,9 @@ The frontend is a React application built with Vite. The Express API uses MongoD
 |   |   |-- components/         # Shared UI components
 |   |   |-- context/            # Auth, cart, and navigation state
 |   |   |-- layouts/            # App shell and navigation
-|   |   |-- pages/              # Customer, Admin, and preview screens
+|   |   |-- pages/              # Customer, Admin, preview screens; Admin Demo reuses Admin pages
 |   |   |   `-- preview/
-|   |   |-- services/           # API client
+|   |   |-- services/           # API client and Admin Demo sample data (admin-demo-data.js)
 |   |   |-- styles/             # Application styles
 |   |   `-- utils/
 |   |-- test/
@@ -209,34 +244,34 @@ The backend also provides `npm run seed` and `npm run seed:admin` for its seed u
 
 Create `server/.env` locally; there is no checked-in backend environment example. These are the variable names read by the server code. Use your own local values and never commit credentials.
 
-| Variable | Purpose |
-| --- | --- |
-| `PORT` | API listening port; defaults to `5000`. |
-| `NODE_ENV` | Runtime mode; affects secure cookies and production order-payment rules. |
-| `MONGODB_URI` | MongoDB connection string. |
-| `CLIENT_URL` | Allowed frontend CORS origin and frontend return URL base for XPay. Defaults to `http://localhost:5173` for CORS. |
-| `JWT_SECRET` | Secret used to sign and verify access tokens. |
-| `JWT_EXPIRES_IN` | Optional access-token lifetime; defaults to `15m`. |
-| `REFRESH_TOKEN_EXPIRES_DAYS` | Optional refresh-token lifetime in days; defaults to `7`. |
-| `EMAIL_HOST` | SMTP host. |
-| `EMAIL_PORT` | SMTP port. |
-| `EMAIL_USER` | SMTP username and test-email recipient. |
-| `EMAIL_PASS` | SMTP password. |
-| `EMAIL_FROM` | Sender address used by the email service. |
-| `ADMIN_NAME` | Name for the initial Admin account created by `npm run seed:admin`. |
-| `ADMIN_EMAIL` | Email for the initial Admin account created by `npm run seed:admin`; also the recipient for scheduled low-stock alerts. |
-| `ADMIN_PASSWORD` | Password for the initial Admin account created by `npm run seed:admin`. |
-| `XPAY_SECRET_KEY` | Server-side XPay Test Mode API key. |
-| `XPAY_WEBHOOK_SECRET` | Secret used to verify XPay webhook signatures. |
-| `LOW_STOCK_CRON` | Optional schedule for the local Node.js low-stock scheduler; defaults to `0 9 * * *` in the Node process timezone. It does not configure the GitHub Actions schedule. |
-| `ORDER_EXPIRATION_CRON` | Optional schedule for the local Node.js order-expiration scheduler; defaults to `*/5 * * * *` in the Node process timezone. It does not configure the GitHub Actions schedule. |
-| `SCHEDULER_SECRET` | Secret bearer credential required by protected scheduled-job endpoints. Configure the same secret in the backend environment and the GitHub Actions `SCHEDULER_SECRET` secret. |
-| `ALLOW_UNPAID_ORDER_PROCESSING` | Development-only opt-in for Admin progression of unpaid orders; honored only when `NODE_ENV` is not `production`. |
+| Variable                        | Purpose                                                                                                                                                                        |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `PORT`                          | API listening port; defaults to `5000`.                                                                                                                                        |
+| `NODE_ENV`                      | Runtime mode; affects secure cookies and production order-payment rules.                                                                                                       |
+| `MONGODB_URI`                   | MongoDB connection string.                                                                                                                                                     |
+| `CLIENT_URL`                    | Allowed frontend CORS origin and frontend return URL base for XPay. Defaults to `http://localhost:5173` for CORS.                                                              |
+| `JWT_SECRET`                    | Secret used to sign and verify access tokens.                                                                                                                                  |
+| `JWT_EXPIRES_IN`                | Optional access-token lifetime; defaults to `15m`.                                                                                                                             |
+| `REFRESH_TOKEN_EXPIRES_DAYS`    | Optional refresh-token lifetime in days; defaults to `7`.                                                                                                                      |
+| `EMAIL_HOST`                    | SMTP host.                                                                                                                                                                     |
+| `EMAIL_PORT`                    | SMTP port.                                                                                                                                                                     |
+| `EMAIL_USER`                    | SMTP username and test-email recipient.                                                                                                                                        |
+| `EMAIL_PASS`                    | SMTP password.                                                                                                                                                                 |
+| `EMAIL_FROM`                    | Sender address used by the email service.                                                                                                                                      |
+| `ADMIN_NAME`                    | Name for the initial Admin account created by `npm run seed:admin`.                                                                                                            |
+| `ADMIN_EMAIL`                   | Email for the initial Admin account created by `npm run seed:admin`; also the recipient for scheduled low-stock alerts.                                                        |
+| `ADMIN_PASSWORD`                | Password for the initial Admin account created by `npm run seed:admin`.                                                                                                        |
+| `XPAY_SECRET_KEY`               | Server-side XPay Test Mode API key.                                                                                                                                            |
+| `XPAY_WEBHOOK_SECRET`           | Secret used to verify XPay webhook signatures.                                                                                                                                 |
+| `LOW_STOCK_CRON`                | Optional schedule for the local Node.js low-stock scheduler; defaults to `0 9 * * *` in the Node process timezone. It does not configure the GitHub Actions schedule.          |
+| `ORDER_EXPIRATION_CRON`         | Optional schedule for the local Node.js order-expiration scheduler; defaults to `*/5 * * * *` in the Node process timezone. It does not configure the GitHub Actions schedule. |
+| `SCHEDULER_SECRET`              | Secret bearer credential required by protected scheduled-job endpoints. Configure the same secret in the backend environment and the GitHub Actions `SCHEDULER_SECRET` secret. |
+| `ALLOW_UNPAID_ORDER_PROCESSING` | Development-only opt-in for Admin progression of unpaid orders; honored only when `NODE_ENV` is not `production`.                                                              |
 
 Frontend configuration:
 
-| Variable | Purpose |
-| --- | --- |
+| Variable            | Purpose                                                                                                                                            |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `VITE_API_BASE_URL` | API root used by the frontend. `client/.env.example` sets `http://localhost:5000/api`; the code uses the same value when this variable is omitted. |
 
 Vite exposes `VITE_` variables to browser code. Do not place secrets in frontend environment variables.
@@ -245,10 +280,10 @@ Vite exposes `VITE_` variables to browser code. Do not place secrets in frontend
 
 The repository includes two GitHub Actions workflows that call protected backend endpoints: [`.github/workflows/low-stock.yml`](../.github/workflows/low-stock.yml) and [`.github/workflows/order-expiration.yml`](../.github/workflows/order-expiration.yml). They are the scheduled-job mechanism for the Vercel deployment. Although the backend also defines `node-cron` schedulers for a standalone Node.js process, Vercel imports the Express app without running the `startServer()` entry point that starts those in-process schedulers. GitHub Actions therefore trigger the backend jobs over HTTP instead of relying on a continuously running process.
 
-| Job | Endpoint | GitHub Actions schedule | Backend behavior |
-| --- | --- | --- | --- |
-| Low-stock check | `POST /api/scheduler/low-stock` | `0 6 * * *` and `0 7 * * *` (UTC) | The backend checks the current time in `Africa/Cairo` and runs only for the trigger matching 09:00 Cairo time. The two UTC triggers account for Cairo's UTC+3 and UTC+2 offsets; the other trigger is skipped. Manual workflow dispatch is also restricted to the 09:00 Cairo hour. A database claim keyed to the Cairo calendar date prevents duplicate daily runs. When ingredients are at or below their thresholds, the backend sends an alert to `ADMIN_EMAIL`; it avoids repeat alerts until stock rises above the threshold. |
-| Pending-order expiration | `POST /api/scheduler/order-expiration` | `*/5 * * * *` (UTC) | The endpoint finds pending, unpaid orders whose expiration time has passed (orders expire 30 minutes after creation by default), restores reserved inventory transactionally, and marks eligible orders expired. It also retries eligible XPay session cancellations for cancelled or expired unpaid orders. |
+| Job                      | Endpoint                               | GitHub Actions schedule           | Backend behavior                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ------------------------ | -------------------------------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Low-stock check          | `POST /api/scheduler/low-stock`        | `0 6 * * *` and `0 7 * * *` (UTC) | The backend checks the current time in `Africa/Cairo` and runs only for the trigger matching 09:00 Cairo time. The two UTC triggers account for Cairo's UTC+3 and UTC+2 offsets; the other trigger is skipped. Manual workflow dispatch is also restricted to the 09:00 Cairo hour. A database claim keyed to the Cairo calendar date prevents duplicate daily runs. When ingredients are at or below their thresholds, the backend sends an alert to `ADMIN_EMAIL`; it avoids repeat alerts until stock rises above the threshold. |
+| Pending-order expiration | `POST /api/scheduler/order-expiration` | `*/5 * * * *` (UTC)               | The endpoint finds pending, unpaid orders whose expiration time has passed (orders expire 30 minutes after creation by default), restores reserved inventory transactionally, and marks eligible orders expired. It also retries eligible XPay session cancellations for cancelled or expired unpaid orders.                                                                                                                                                                                                                        |
 
 Both workflows can also be started manually with `workflow_dispatch`. They require these GitHub Actions repository secrets:
 
@@ -261,15 +296,15 @@ The backend also needs its normal database configuration. Low-stock emails addit
 
 The API is mounted under `/api`. Route groups and their verified prefixes are:
 
-| Prefix | Purpose |
-| --- | --- |
-| `/api/health` | Service health check. |
-| `/api/auth` | Customer registration, email verification, customer/Admin login, token refresh, logout, current-user lookup, and password recovery. |
-| `/api/pizzas` | Public pizza catalog and Admin menu management. |
-| `/api/pizza-builder` | Builder options and pizza price calculation. |
-| `/api/orders` | Customer order creation, history, detail, tracking and eligible cancellation; Admin order listing, detail, and status updates. |
-| `/api/toppings` | Ingredient catalog and Admin inventory operations, including stock and low-stock listing. |
-| `/api/payments` | XPay checkout creation and webhook processing; also includes an Admin-authenticated reconciliation API that is not exposed as an Admin frontend action. |
+| Prefix               | Purpose                                                                                                                                                 |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/api/health`        | Service health check.                                                                                                                                   |
+| `/api/auth`          | Customer registration, email verification, customer/Admin login, token refresh, logout, current-user lookup, and password recovery.                     |
+| `/api/pizzas`        | Public pizza catalog and Admin menu management.                                                                                                         |
+| `/api/pizza-builder` | Builder options and pizza price calculation.                                                                                                            |
+| `/api/orders`        | Customer order creation, history, detail, tracking and eligible cancellation; Admin order listing, detail, and status updates.                          |
+| `/api/toppings`      | Ingredient catalog and Admin inventory operations, including stock and low-stock listing.                                                               |
+| `/api/payments`      | XPay checkout creation and webhook processing; also includes an Admin-authenticated reconciliation API that is not exposed as an Admin frontend action. |
 
 See `server/routes/` for the implemented route definitions and access middleware.
 

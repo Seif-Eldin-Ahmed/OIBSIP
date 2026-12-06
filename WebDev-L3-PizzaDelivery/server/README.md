@@ -40,3 +40,7 @@ Production does not permit admin progression of unpaid orders. For local develop
 - `/auth`: registration, login, verification, refresh, and logout endpoints.
 
 Run the backend tests with `npm test` from this directory.
+
+### Local DNS override
+
+If Node.js cannot resolve MongoDB Atlas SRV records using the machine's default DNS configuration, local backend startup can use an optional DNS server list. Add `LOCAL_DNS_SERVERS=address1,address2` to your local server `.env` file, using DNS server IP addresses separated by commas. This setting is applied only when starting the backend directly with `node index.js` or `npm start`; it is ignored when `NODE_ENV=production` or when `VERCEL` is set. If the setting is absent, Node.js uses its default DNS configuration. Do not add this local setting to Vercel environment variables.
