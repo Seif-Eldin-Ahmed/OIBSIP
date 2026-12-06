@@ -1716,8 +1716,7 @@
   background: var(--paper);
   font-size: 10px;
 }
-.forgot-link,
-.admin-signin-link {
+.forgot-link {
   display: block;
   text-align: right;
   color: var(--accent);
@@ -1728,6 +1727,16 @@
   text-align: center;
   margin-top: 12px;
   color: var(--muted);
+  font-size: 14px;
+  text-decoration: none;
+}
+.admin-signin-chevron {
+  display: inline-block;
+  margin-inline-end: 5px;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1;
+  vertical-align: -1px;
 }
 .auth-switch {
   text-align: center;
@@ -2581,8 +2590,14 @@
 
 /* Keep login artwork independent of mode-specific form content. */
 .auth-production-art {
-  align-self: start;
-  height: 540px;
+  align-self: stretch;
+  height: auto;
+}
+.auth-production-form {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
 }
 
 @media (max-width: 1080px) {

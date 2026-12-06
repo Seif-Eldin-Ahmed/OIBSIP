@@ -1480,13 +1480,15 @@ export function AuthPage({
             className="admin-signin-link"
             to="/admin/login"
           >
-            Restaurant admin sign in
+            <span className="admin-signin-chevron" aria-hidden="true">›</span>
+            Restaurant Admin Sign In
           </AppLink>
         )}
 
         {isLogin && isAdmin && (
           <AppLink className="admin-signin-link" to="/login">
-            Customer sign in
+            <span className="admin-signin-chevron" aria-hidden="true">›</span>
+            Customer Sign In
           </AppLink>
         )}
       </div>

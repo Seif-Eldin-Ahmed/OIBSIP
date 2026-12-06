@@ -28,11 +28,13 @@ export function SidebarIcon({ name }) {
 }
 
 function isActive(path, to) {
-  const routePath = path === '/admin-demo'
-    ? '/admin'
-    : path.startsWith('/admin-demo/')
-      ? path.replace('/admin-demo', '/admin')
-      : path
+  const routePath = path === '/admin/login'
+    ? '/login'
+    : path === '/admin-demo'
+      ? '/admin'
+      : path.startsWith('/admin-demo/')
+        ? path.replace('/admin-demo', '/admin')
+        : path
 
   return to === '/'
     ? routePath === '/'
