@@ -1,5 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const mongoose = require("mongoose");
+const Order = require("../models/Order");
 
 const {
   classifySession,
@@ -229,6 +231,66 @@ test("simultaneous workers can claim only one attempt", async () => {
   assert.deepEqual(results.sort(), [false, true]);
   assert.equal(calls, 1);
   assert.equal(order.payment.xpayCancellation.attempts, 1);
+});
+
+test("Mongoose accepts the cancellation claim update pipeline", async (t) => {
+  const originalFindOneAndUpdate = Order.collection.findOneAndUpdate;
+  const originalUpdateOne = Order.collection.updateOne;
+  const id = new mongoose.Types.ObjectId();
+  let claimFilter;
+  let claimPipeline;
+  let completionFilter;
+
+  Order.collection.findOneAndUpdate = async (filter, update) => {
+    claimFilter = filter;
+    claimPipeline = update;
+    return {
+      _id: id,
+      orderStatus: "cancelled",
+      payment: {
+        method: "XPay",
+        status: "pending",
+        xpayPaymentId: "cs_test_123",
+        xpayCancellation: {
+          status: "pending",
+          attempts: 1,
+          requestedAt: NOW,
+          lastAttemptAt: NOW,
+          nextRetryAt: null,
+          lastError: null,
+          reviewReason: null,
+        },
+      },
+    };
+  };
+  Order.collection.updateOne = async (filter) => {
+    completionFilter = filter;
+    return { acknowledged: true, matchedCount: 1, modifiedCount: 1 };
+  };
+  t.after(() => {
+    Order.collection.findOneAndUpdate = originalFindOneAndUpdate;
+    Order.collection.updateOne = originalUpdateOne;
+  });
+
+  const process = createXPayCancellationProcessor({
+    OrderModel: Order,
+    expireSession: async () => session("expired"),
+  });
+
+  assert.equal(await process(id, NOW), true);
+  assert.equal(claimFilter._id.toString(), id.toString());
+  assert.equal(Array.isArray(claimPipeline), true);
+  assert.equal(claimPipeline[0].$set["payment.xpayCancellation.status"], "pending");
+  assert.deepEqual(
+    claimPipeline[0].$set["payment.xpayCancellation.attempts"],
+    {
+      $add: [
+        { $ifNull: ["$payment.xpayCancellation.attempts", 0] },
+        1,
+      ],
+    },
+  );
+  assert.equal(completionFilter["payment.xpayCancellation.attempts"], 1);
 });
 
 test("webhook review or paid state cannot be overwritten by cancellation result", async (t) => {

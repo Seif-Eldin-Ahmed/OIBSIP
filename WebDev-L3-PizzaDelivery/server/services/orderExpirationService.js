@@ -202,7 +202,7 @@ function createXPayCancellationProcessor({
           },
         },
       ],
-      { new: true },
+      { new: true, updatePipeline: true },
     );
 
     let retrieveOnly = false;
