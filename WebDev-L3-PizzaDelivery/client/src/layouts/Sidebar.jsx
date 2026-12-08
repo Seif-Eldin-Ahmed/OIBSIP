@@ -49,10 +49,11 @@ export function Sidebar() {
   const [mobileOpen, setMobileOpen] = useState(false)
   const demo = isAdminDemoPath()
   const user = demo ? null : authUser
+  const userIsAdmin = user?.role === 'admin' || user?.role === 'demoAdmin'
   const groups = [
     { title: 'Shop & customize', note: 'ORDERING', entries: customerLinks },
-    { title: user ? (user.role === 'admin' ? 'Admin account' : 'Your account') : 'Your account', note: user ? 'ACCOUNT' : 'SIGN IN', entries: user ? (user.role === 'admin' ? [{ to: '/admin', label: 'Admin overview', icon: 'account' }] : accountLinks) : [{ to: '/login', label: 'Sign in', icon: 'signin' }, { to: '/register', label: 'Create account', icon: 'add' }] },
-    ...(user?.role === 'admin' || demo ? [{ title: demo ? 'Demo restaurant tools' : 'Restaurant tools', note: demo ? 'DEMO' : 'ADMIN', entries: adminLinks }] : []),
+    { title: user ? (userIsAdmin ? 'Admin account' : 'Your account') : 'Your account', note: user ? 'ACCOUNT' : 'SIGN IN', entries: user ? (userIsAdmin ? [{ to: '/admin', label: 'Admin overview', icon: 'account' }] : accountLinks) : [{ to: '/login', label: 'Sign in', icon: 'signin' }, { to: '/register', label: 'Create account', icon: 'add' }] },
+    ...(userIsAdmin || demo ? [{ title: demo ? 'Demo restaurant tools' : 'Restaurant tools', note: demo ? 'DEMO' : 'ADMIN', entries: adminLinks }] : []),
   ]
   const closeMobile = () => setMobileOpen(false)
   return <aside className={`app-rail ${mobileOpen ? 'mobile-open' : ''}`}>

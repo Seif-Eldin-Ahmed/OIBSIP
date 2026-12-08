@@ -295,7 +295,11 @@ async function authenticateUser(
       );
     }
 
-    if (user.role !== requiredRole) {
+    const acceptedRoles = Array.isArray(requiredRole)
+      ? requiredRole
+      : [requiredRole];
+
+    if (!acceptedRoles.includes(user.role)) {
       return next(
         new AppError("Incorrect email or password", 401),
       );
@@ -330,7 +334,7 @@ async function login(req, res, next) {
 
 // Admin login
 async function adminLogin(req, res, next) {
-  return authenticateUser(req, res, next, "admin");
+  return authenticateUser(req, res, next, ["admin", "demoAdmin"]);
 }
 
 // Refresh access token and rotate refresh token

@@ -67,7 +67,11 @@ function RequireRole({ role, children }) {
     );
   }
 
-  if (role && user.role !== role) {
+  const hasRequiredRole = role === "admin"
+    ? ["admin", "demoAdmin"].includes(user.role)
+    : user.role === role;
+
+  if (role && !hasRequiredRole) {
     return (
       <section className="access-panel">
         <span className="eyebrow">ACCESS RESTRICTED</span>
@@ -81,7 +85,7 @@ function RequireRole({ role, children }) {
         </p>
         <AppLink
           className="primary-action"
-          to={user.role === "admin" ? "/admin" : "/account"}
+          to={user.role === "admin" || user.role === "demoAdmin" ? "/admin" : "/account"}
         >
           Go to your dashboard ↗
         </AppLink>

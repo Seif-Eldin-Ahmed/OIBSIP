@@ -127,3 +127,26 @@ test("connectDB preserves the already-connected fast path while awaiting model i
   initGate.resolve();
   assert.equal(await readiness, mongoose.connection);
 });
+
+test("deferred seed connection suppresses automatic initialization without changing default readiness", async (t) => {
+  let receivedOptions;
+  let initCalls = 0;
+  const { connectDB, mongoose } = loadConnectDB(t, {
+    connect: async (_uri, options) => {
+      receivedOptions = options;
+      return mongoose.connection;
+    },
+    init: async () => { initCalls++; },
+  });
+
+  const connection = await connectDB({ deferInitialization: true });
+  assert.equal(connection, mongoose.connection);
+  assert.deepEqual(receivedOptions, {
+    maxPoolSize: 5,
+    serverSelectionTimeoutMS: 10000,
+    autoCreate: false,
+    autoIndex: false,
+    autoSearchIndex: false,
+  });
+  assert.equal(initCalls, 0);
+});

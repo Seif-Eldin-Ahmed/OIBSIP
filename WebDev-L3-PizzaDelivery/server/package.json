@@ -9,6 +9,7 @@
     "dev": "nodemon index.js",
     "seed": "node seed/seedData.js",
     "seed:admin": "node seed/createAdmin.js",
+    "seed:demo-accounts": "node seed/seedDemoAccounts.js",
     "start": "node index.js"
   },
   "keywords": [],

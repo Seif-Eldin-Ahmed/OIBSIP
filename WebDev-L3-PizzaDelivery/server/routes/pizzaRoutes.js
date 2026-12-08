@@ -20,17 +20,17 @@ router.get("/", getAllPizzas);
 router.get("/:id", getPizzaById);
 
 // Admin-only routes
-router.post("/", protect, restrictTo("admin"), createPizza);
+router.post("/", protect, restrictTo("admin", "demoAdmin"), createPizza);
 router.patch(
   "/:id",
   protect,
-  restrictTo("admin"),
+  restrictTo("admin", "demoAdmin"),
   updatePizza,
 );
 router.delete(
   "/:id",
   protect,
-  restrictTo("admin"),
+  restrictTo("admin", "demoAdmin"),
   deletePizza,
 );
 

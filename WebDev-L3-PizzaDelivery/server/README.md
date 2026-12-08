@@ -1,6 +1,12 @@
 # Pizza Delivery API
 
-Base URL: `http://localhost:5000/api`. Authentication uses JWT Bearer access tokens in the Authorization header. Admin routes require the admin role; customer routes require the customer role. Order creation also requires a verified email.
+Base URL: `http://localhost:5000/api`. Authentication uses JWT Bearer access tokens in the Authorization header. The application has three roles:
+
+- `customer`: normal customer functionality; order creation also requires a verified email.
+- `admin`: full existing application admin permissions.
+- `demoAdmin`: limited management permissions for orders and order status, pizzas/products, and inventory.
+
+Backend order-management, pizza-management, and inventory routes allow both `admin` and `demoAdmin`. XPay payment reconciliation, `/auth/admin/me`, and unrelated admin-only operations remain restricted to `admin`.
 
 ## Orders
 
@@ -11,9 +17,9 @@ Base URL: `http://localhost:5000/api`. Authentication uses JWT Bearer access tok
 | GET    | `/orders/my-orders/:orderId`                   | Customer, owner   | Retrieve order details                                                                                                                                                                                                                                               |
 | GET    | `/orders/my-orders/:orderId/tracking`          | Customer, owner   | Poll current status, label, and history                                                                                                                                                                                                                              |
 | PATCH  | `/orders/my-orders/:orderId/cancel`            | Customer, owner   | Cancel a pending unpaid order                                                                                                                                                                                                                                        |
-| GET    | `/orders/admin?status=pending&page=1&limit=10` | Admin             | Paginated order list, optionally filtered by status                                                                                                                                                                                                                  |
-| GET    | `/orders/admin/:orderId`                       | Admin             | Retrieve an order                                                                                                                                                                                                                                                    |
-| PATCH  | `/orders/admin/:orderId/status`                | Admin             | Body: `{ "orderStatus": "confirmed", "note": "optional" }`                                                                                                                                                                                                           |
+| GET    | `/orders/admin?status=pending&page=1&limit=10` | Admin, demoAdmin   | Paginated order list, optionally filtered by status                                                                                                                                                                                                                  |
+| GET    | `/orders/admin/:orderId`                       | Admin, demoAdmin   | Retrieve an order                                                                                                                                                                                                                                                    |
+| PATCH  | `/orders/admin/:orderId/status`                | Admin, demoAdmin   | Body: `{ "orderStatus": "confirmed", "note": "optional" }`                                                                                                                                                                                                           |
 
 Allowed lifecycle: `pending → confirmed → preparing → out_for_delivery → delivered`. Pending and confirmed orders may be cancelled; unpaid pending orders can expire. Tracking labels are `pending/confirmed: Order Received`, `preparing: In Kitchen`, `out_for_delivery: Sent to Delivery`, and `delivered: Completed` (terminal cancellation/expiration have their own labels).
 
@@ -27,7 +33,7 @@ Low-stock checks run using `LOW_STOCK_CRON` (default `0 9 * * *`). Configure `AD
 
 XPay Checkout is implemented in Test Mode. Configure `XPAY_SECRET_KEY`, `XPAY_WEBHOOK_SECRET`, and `CLIENT_URL` on the server, then configure the XPay webhook to send `checkout.session.completed` and `checkout.session.async_payment_succeeded` events to `/api/payments/xpay/webhook`. Checkout creation is available at `POST /api/payments/xpay/checkout/:orderId` for verified customers. Payment status changes only after the server verifies provider payment data; a browser redirect alone does not confirm payment.
 
-Admins can request provider-backed verification for an existing order through `POST /api/payments/xpay/reconcile/:orderId`. Reconciliation fails closed when provider payment or refund data is missing, inconsistent, or indicates any refund. Do not use this endpoint as a substitute for provider verification. The backend does not provide a refund operation.
+Only users with the `admin` role can request provider-backed verification for an existing order through `POST /api/payments/xpay/reconcile/:orderId`; `demoAdmin` is denied. Reconciliation fails closed when provider payment or refund data is missing, inconsistent, or indicates any refund. Do not use this endpoint as a substitute for provider verification. The backend does not provide a refund operation.
 
 Production does not permit admin progression of unpaid orders. For local development only, set `ALLOW_UNPAID_ORDER_PROCESSING=true` with `NODE_ENV` other than `production`; startup logs a warning and the API leaves payment status `pending`. Do not enable this setting in production.
 
@@ -36,10 +42,24 @@ Production does not permit admin progression of unpaid orders. For local develop
 - `/health`: service health check.
 - `/pizzas`: public list/detail; admin create/update/delete.
 - `/pizza-builder`: pizza size and ingredient selection data.
-- `/toppings`: admin-only inventory list, detail, creation, updates, stock adjustments, deactivation, and `/low-stock` listing.
-- `/auth`: registration, login, verification, refresh, and logout endpoints.
+- `/toppings`: inventory list, detail, creation, updates, stock adjustments, deactivation, and `/low-stock` listing; these inventory routes allow `admin` and `demoAdmin`.
+- `/auth`: registration, login, verification, refresh, and logout endpoints. `GET /auth/admin/me` is restricted to `admin`; `demoAdmin` can use the authenticated user's own profile endpoint at `GET /auth/me`.
+- `/scheduler`: order-expiration and low-stock scheduler endpoints authenticate with the separate scheduler secret. Access is not granted by either application admin role.
 
 Run the backend tests with `npm test` from this directory.
+
+## Manually seeding the two demo accounts
+
+The one-time `npm run seed:demo-accounts` command uses the existing `MONGODB_URI` and the `pizza_delivery` database. Before running it, set `DEMO_ACCOUNTS_EXPECTED_CLUSTER_HOST` for that terminal session to the hostname of the intended production Atlas cluster. In Atlas, open the cluster's **Connect** dialog and copy only the SRV hostname from the application connection string: the host portion after `@` and before the first `/`. Do not copy the scheme, credentials, database path, or query string, and do not share the value. The seed requires an SRV connection and compares this expected hostname with the connected MongoDB driver's SRV cluster identity and live topology.
+
+For PowerShell, from this `server` directory, set the value without printing it:
+
+```powershell
+$env:DEMO_ACCOUNTS_EXPECTED_CLUSTER_HOST = '<your Atlas SRV cluster hostname>'
+npm run seed:demo-accounts
+```
+
+Use the application's established local environment loading for `MONGODB_URI`; the seed refuses to proceed unless the URI database and the connected database are both `pizza_delivery`. Environment variables already present in the shell take precedence over values loaded from `.env`, so set this expected host from the same Atlas cluster used by the selected `MONGODB_URI`. The command asks for both passwords through hidden interactive input. It does not send email. The expected-host variable is required for this manual command only and must not be added to Vercel or production application configuration.
 
 ### Local DNS override
 

@@ -72,7 +72,7 @@ router.patch(
 router.get(
   "/admin",
   protect,
-  restrictTo("admin"),
+  restrictTo("admin", "demoAdmin"),
   getAllOrders,
 );
 
@@ -80,7 +80,7 @@ router.get(
 router.get(
   "/admin/:orderId",
   protect,
-  restrictTo("admin"),
+  restrictTo("admin", "demoAdmin"),
   getOrderById,
 );
 
@@ -88,7 +88,7 @@ router.get(
 router.patch(
   "/admin/:orderId/status",
   protect,
-  restrictTo("admin"),
+  restrictTo("admin", "demoAdmin"),
   updateOrderStatus,
 );
 

@@ -19,7 +19,7 @@ const {
 const router = express.Router();
 
 // Admin authentication for all inventory routes
-router.use(protect, restrictTo("admin"));
+router.use(protect, restrictTo("admin", "demoAdmin"));
 
 // Get low-stock toppings
 router.get("/low-stock", getLowStockToppings);
