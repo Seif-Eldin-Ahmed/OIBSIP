@@ -7,6 +7,11 @@ let refreshPromise = null
 
 export function setAccessToken(token) { accessToken = token || null }
 
+export async function getAuthorizationHeaders() {
+  await refreshAccessToken()
+  return accessToken ? { Authorization: `Bearer ${accessToken}` } : {}
+}
+
 function assertApiBaseConfigured() {
   if (!API_BASE) {
     throw new Error('VITE_API_BASE_URL must be set to the deployed API base URL, including /api.')

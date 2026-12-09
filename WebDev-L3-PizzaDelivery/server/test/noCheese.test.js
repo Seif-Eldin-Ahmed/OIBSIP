@@ -232,7 +232,7 @@ function orderRequest(fixtures, cheeseId) {
       }],
       deliveryAddress: {
         fullName: "Test Customer",
-        phone: "123456789",
+        phone: "+20 100-123-4567",
         street: "1 Test Street",
         city: "Cairo",
       },
@@ -256,6 +256,7 @@ test("No Cheese order validates as null and only other ingredients are queried a
   assert.equal(result.body.data.order.items[0].cheese, null);
   assert.equal(result.body.data.order.items[0].unitPrice, 168);
   assert.equal(result.body.data.order.items[0].subtotal, 336);
+  assert.equal(result.body.data.order.deliveryAddress.phone, "+201001234567");
   assert.ok(!fixtures.toppingQuery._id.$in.includes(NO_CHEESE_ID));
   assert.deepEqual(
     fixtures.updates.map(({ filter }) => String(filter._id)).sort(),
@@ -278,7 +279,7 @@ test("invalid non-sentinel cheese IDs remain rejected before starting a transact
         cheeseId: "not-an-object-id",
         quantity: 1,
       }],
-      deliveryAddress: { fullName: "Test", phone: "1", street: "1", city: "Cairo" },
+      deliveryAddress: { fullName: "Test", phone: "123456789", street: "1", city: "Cairo" },
     },
   };
   const { error } = await submitOrder(request);
@@ -289,6 +290,21 @@ test("invalid non-sentinel cheese IDs remain rejected before starting a transact
   request.body.items[0].cheeseId = NO_CHEESE_ID;
   const invalidBase = await submitOrder(request);
   assert.equal(invalidBase.error?.message, "Invalid base ID");
+  assert.equal(sessionStarted, false);
+});
+
+test("invalid delivery phone numbers are rejected before starting a transaction", async (t) => {
+  let sessionStarted = false;
+  replace(t, mongoose, "startSession", async () => { sessionStarted = true; throw new Error("unexpected session"); });
+  const request = {
+    user: { _id: objectId() },
+    body: {
+      items: [{}],
+      deliveryAddress: { fullName: "Test", phone: "call me", street: "1", city: "Cairo" },
+    },
+  };
+  const { error } = await submitOrder(request);
+  assert.match(error?.message || "", /valid phone number/);
   assert.equal(sessionStarted, false);
 });
 

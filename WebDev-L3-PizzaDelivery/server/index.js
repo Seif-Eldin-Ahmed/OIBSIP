@@ -1,9 +1,18 @@
-require("dotenv").config();
+const path = require("node:path");
+const dotenv = require("dotenv");
+
+// Keep the established server/.env as the primary local config. Vercel CLI
+// credentials can be pulled into a separate ignored file and supplement it.
+dotenv.config({ path: path.join(__dirname, ".env"), quiet: true });
+dotenv.config({ path: path.join(__dirname, ".env.vercel.local"), override: false, quiet: true });
 
 const configureLocalDns = require("./config/localDns");
 configureLocalDns({ isLocalStartup: require.main === module });
 
 const app = require("./app");
+// This process-owned startup context stays reliable even when a pulled Vercel
+// environment file contains VERCEL=1 during direct local execution.
+app.locals.isLocalStartup = require.main === module;
 const connectDB = require("./config/db");
 const startLowStockScheduler = require("./services/lowStockScheduler");
 const startOrderExpirationScheduler = require("./services/orderExpirationScheduler");

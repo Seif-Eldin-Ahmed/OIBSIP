@@ -23,6 +23,42 @@ test("applies configured DNS servers for local startup", () => {
   assert.deepEqual(resolver.calls, [["8.8.8.8", "2001:4860:4860::8888"]]);
 });
 
+test("local startup applies configured DNS servers when the pulled environment defines VERCEL", () => {
+  const resolver = fakeResolver();
+  const applied = configureLocalDns({
+    env: { LOCAL_DNS_SERVERS: "192.0.2.53", VERCEL: "1" },
+    isLocalStartup: true,
+    resolver,
+  });
+
+  assert.equal(applied, true);
+  assert.deepEqual(resolver.calls, [["192.0.2.53"]]);
+});
+
+test("local startup applies configured DNS servers when VERCEL is absent", () => {
+  const resolver = fakeResolver();
+  const applied = configureLocalDns({
+    env: { LOCAL_DNS_SERVERS: "192.0.2.53" },
+    isLocalStartup: true,
+    resolver,
+  });
+
+  assert.equal(applied, true);
+  assert.deepEqual(resolver.calls, [["192.0.2.53"]]);
+});
+
+test("deployed startup skips local DNS configuration when VERCEL is present", () => {
+  const resolver = fakeResolver();
+  const applied = configureLocalDns({
+    env: { LOCAL_DNS_SERVERS: "192.0.2.53", VERCEL: "1" },
+    isLocalStartup: false,
+    resolver,
+  });
+
+  assert.equal(applied, false);
+  assert.deepEqual(resolver.calls, []);
+});
+
 test("preserves default DNS when setting is absent or startup is not local", () => {
   const resolver = fakeResolver();
 
@@ -71,7 +107,7 @@ test("rejects empty and whitespace-only DNS server settings clearly", () => {
   assert.deepEqual(resolver.calls, []);
 });
 
-test("never applies the override in production or when VERCEL is set", () => {
+test("never applies the override in production", () => {
   const resolver = fakeResolver();
   const configured = { LOCAL_DNS_SERVERS: "8.8.8.8" };
 
@@ -83,18 +119,10 @@ test("never applies the override in production or when VERCEL is set", () => {
     }),
     false,
   );
-  assert.equal(
-    configureLocalDns({
-      env: { ...configured, VERCEL: "1" },
-      isLocalStartup: true,
-      resolver,
-    }),
-    false,
-  );
   assert.deepEqual(resolver.calls, []);
 });
 
-test("skips empty DNS settings in production and when VERCEL is set", () => {
+test("skips empty DNS settings in production but validates them for local Vercel CLI environments", () => {
   const resolver = fakeResolver();
   const configured = { LOCAL_DNS_SERVERS: "" };
 
@@ -106,13 +134,13 @@ test("skips empty DNS settings in production and when VERCEL is set", () => {
     }),
     false,
   );
-  assert.equal(
-    configureLocalDns({
+  assert.throws(
+    () => configureLocalDns({
       env: { ...configured, VERCEL: "1" },
       isLocalStartup: true,
       resolver,
     }),
-    false,
+    /Invalid LOCAL_DNS_SERVERS: the setting is present but empty/,
   );
   assert.deepEqual(resolver.calls, []);
 });

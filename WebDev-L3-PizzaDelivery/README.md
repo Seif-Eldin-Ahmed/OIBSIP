@@ -1,27 +1,28 @@
-# pomodoroNEAPOLITAN, DELIVERED
+<p align="center">
+  <img src="screenshots/01-homepage.png" alt="pomodoroNEAPOLITAN customer homepage" width="900" />
+</p>
 
-### Neapolitan-style pizza, made to order and delivered with care.
+<h1 align="center">pomodoroNEAPOLITAN, DELIVERED</h1>
 
-A full-stack pizza ordering and delivery management platform with separate customer and restaurant Admin experiences.
+<p align="center"><strong>Neapolitan-style pizza, made to order and delivered with care.</strong></p>
 
-## Table of contents
+<p align="center">A full-stack pizza ordering and delivery management platform with separate customer and restaurant Admin experiences.</p>
 
-- [Overview](#overview)
-- [Features](#features)
-- [Admin Demo Mode](#admin-demo-mode)
-- [Technology stack](#technology-stack)
-- [Screenshots](#screenshots)
-- [Project structure](#project-structure)
-- [Prerequisites](#prerequisites)
-- [Installation and setup](#installation-and-setup)
-- [Environment variables](#environment-variables)
-- [Scheduled jobs](#scheduled-jobs)
-- [API overview](#api-overview)
-- [Payment integration](#payment-integration)
-- [Testing](#testing)
-- [Security notes](#security-notes)
-- [Future improvements](#future-improvements)
-- [License](#license)
+<p align="center">
+  <img alt="React 19" src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=20232A&style=flat-square" />
+  <img alt="Vite 8" src="https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white&style=flat-square" />
+  <img alt="JavaScript" src="https://img.shields.io/badge/JavaScript-F7DF1E?logo=javascript&logoColor=20232A&style=flat-square" />
+  <img alt="Node.js 20.19+ or 22.12+" src="https://img.shields.io/badge/Node.js-20.19%2B%20%7C%2022.12%2B-339933?logo=nodedotjs&logoColor=white&style=flat-square" />
+  <img alt="Express 5" src="https://img.shields.io/badge/Express-5-000000?logo=express&logoColor=white&style=flat-square" />
+  <img alt="MongoDB" src="https://img.shields.io/badge/MongoDB-Mongoose-47A248?logo=mongodb&logoColor=white&style=flat-square" />
+  <img alt="XPay Test Mode" src="https://img.shields.io/badge/XPay-Test_Mode-6C4AB6?style=flat-square" />
+</p>
+
+## Contents
+
+| Product | Development | Operations |
+| --- | --- | --- |
+| [Overview](#overview) · [Features](#features) · [Admin Demo](#admin-demo-mode) · [Live demo and credentials](#live-website-demo--test-credentials) · [Screenshots](#screenshots) | [Technology stack](#technology-stack) · [Project structure](#project-structure) · [Prerequisites](#prerequisites) · [Installation](#installation-and-setup) | [Environment variables](#environment-variables) · [Scheduled jobs](#scheduled-jobs) · [API overview](#api-overview) · [Payment integration](#payment-integration) · [Testing](#testing) · [Security notes](#security-notes) · [Future improvements](#future-improvements) · [License](#license) |
 
 ## Overview
 
@@ -78,7 +79,31 @@ The Demo serves fictional client-side fixtures for read requests and rejects wri
 
 ### Screenshots
 
-The proposed Demo screenshots are not present in the repository yet: `screenshots/07-admin-demo-overview.png` and `screenshots/08-admin-demo-inventory.png`.
+Admin Demo screenshots are included in the [Screenshots](#screenshots) gallery.
+
+## Live Website Demo & Test Credentials
+
+**🌐 Live website:** [pomodoro-neapolitan.vercel.app](https://pomodoro-neapolitan.vercel.app)
+
+### Demo accounts
+
+| Account | Email | Password |
+| --- | --- | --- |
+| **Demo Customer** | `demo-customer@pizza-delivery.com` | `demo-customer-ps-1235` |
+| **Demo Admin** | `demo-admin@pizza-delivery.com` | `demo-admin-ps-1235` |
+
+The Demo Admin account has restricted administrative permissions and is intended only for testing the available demo features.
+
+### XPay test card
+
+> **Test Mode only:** These details work in XPay Test Mode and do not represent a real payment card.
+
+| Field | Value |
+| --- | --- |
+| Card number | `5123 4500 0000 0008` |
+| Expiry date | `01/39` |
+| CVC | `100` |
+| Payment mode | **Test Mode** |
 
 ## Technology stack
 
@@ -94,43 +119,26 @@ The proposed Demo screenshots are not present in the repository yet: `screenshot
 
 ## Screenshots
 
-### Customer Experience
+Explore the customer ordering flow, restaurant dashboard, and read-only Admin Demo.
 
-#### Homepage
-
-![Customer Homepage](screenshots/01-homepage.png)
-
-#### Pizza Builder
-
-![Pizza Builder](screenshots/02-pizza-builder.png)
-
-#### Cart and Checkout
-
-![Cart and Checkout](screenshots/03-cart-checkout.png)
-
-#### Order Details and Tracking
-
-![Customer Order Details](screenshots/04-order-details.png)
-
-### Admin Dashboard
-
-#### Dashboard Overview
-
-![Admin Dashboard](screenshots/05-admin-dashboard.png)
-
-#### Inventory Management
-
-![Admin Inventory](screenshots/06-admin-inventory.png)
-
-### Admin Demo
-
-#### Dashboard Overview
-
-![Admin Demo Dashboard](screenshots/07-admin-demo-overview.png)
-
-#### Inventory Overview
-
-![Admin Demo Inventory](screenshots/08-admin-demo-inventory.png)
+<table>
+  <tr>
+    <td align="center"><a href="screenshots/01-homepage.png"><img src="screenshots/01-homepage.png" alt="Customer homepage" width="420" /></a><br /><strong>Customer homepage</strong><br />Browse the pizza menu.</td>
+    <td align="center"><a href="screenshots/02-pizza-builder.png"><img src="screenshots/02-pizza-builder.png" alt="Pizza builder" width="420" /></a><br /><strong>Pizza builder</strong><br />Customize a pizza.</td>
+  </tr>
+  <tr>
+    <td align="center"><a href="screenshots/03-cart-checkout.png"><img src="screenshots/03-cart-checkout.png" alt="Cart and checkout" width="420" /></a><br /><strong>Cart and checkout</strong><br />Review an order before checkout.</td>
+    <td align="center"><a href="screenshots/04-order-details.png"><img src="screenshots/04-order-details.png" alt="Customer order details" width="420" /></a><br /><strong>Order tracking</strong><br />View order details and status.</td>
+  </tr>
+  <tr>
+    <td align="center"><a href="screenshots/05-admin-dashboard.png"><img src="screenshots/05-admin-dashboard.png" alt="Admin dashboard" width="420" /></a><br /><strong>Admin dashboard</strong><br />Review restaurant operations.</td>
+    <td align="center"><a href="screenshots/06-admin-inventory.png"><img src="screenshots/06-admin-inventory.png" alt="Admin inventory" width="420" /></a><br /><strong>Inventory management</strong><br />Manage ingredient stock.</td>
+  </tr>
+  <tr>
+    <td align="center"><a href="screenshots/07-admin-demo-overview.png"><img src="screenshots/07-admin-demo-overview.png" alt="Admin Demo dashboard" width="420" /></a><br /><strong>Admin Demo dashboard</strong><br />Explore sample operational data.</td>
+    <td align="center"><a href="screenshots/08-admin-demo-inventory.png"><img src="screenshots/08-admin-demo-inventory.png" alt="Admin Demo inventory" width="420" /></a><br /><strong>Admin Demo inventory</strong><br />Browse sample inventory.</td>
+  </tr>
+</table>
 
 ## Project structure
 
@@ -263,6 +271,10 @@ Create `server/.env` locally; there is no checked-in backend environment example
 | `ADMIN_PASSWORD`                | Password for the initial Admin account created by `npm run seed:admin`.                                                                                                        |
 | `XPAY_SECRET_KEY`               | Server-side XPay Test Mode API key.                                                                                                                                            |
 | `XPAY_WEBHOOK_SECRET`           | Secret used to verify XPay webhook signatures.                                                                                                                                 |
+| `VERCEL_OIDC_TOKEN`             | Vercel-provided server-side OIDC credential used by the Blob SDK; do not set it as a `VITE_` variable or share it. |
+| `BLOB_STORE_ID`                 | ID of the connected Vercel Blob store used with OIDC. |
+| `BLOB_WEBHOOK_PUBLIC_KEY`       | Server-side public key used to verify signed Blob upload-completion callbacks. |
+| `VERCEL_BLOB_CALLBACK_URL`      | Optional local-only public HTTPS tunnel origin for Blob completion callbacks. The backend appends `/api/pizzas/images/upload`. Do not set this in the browser. |
 | `LOW_STOCK_CRON`                | Optional schedule for the local Node.js low-stock scheduler; defaults to `0 9 * * *` in the Node process timezone. It does not configure the GitHub Actions schedule.          |
 | `ORDER_EXPIRATION_CRON`         | Optional schedule for the local Node.js order-expiration scheduler; defaults to `*/5 * * * *` in the Node process timezone. It does not configure the GitHub Actions schedule. |
 | `SCHEDULER_SECRET`              | Secret bearer credential required by protected scheduled-job endpoints. Configure the same secret in the backend environment and the GitHub Actions `SCHEDULER_SECRET` secret. |
@@ -275,6 +287,8 @@ Frontend configuration:
 | `VITE_API_BASE_URL` | API root used by the frontend. `client/.env.example` sets `http://localhost:5000/api`; the code uses the same value when this variable is omitted. |
 
 Vite exposes `VITE_` variables to browser code. Do not place secrets in frontend environment variables.
+
+Pizza image uploads use Vercel Blob presigned client uploads. The Express API issues a short-lived token scoped to one randomized `pizza-images/` pathname, JPEG/PNG/WebP, and 5 MB, using Vercel OIDC (`VERCEL_OIDC_TOKEN` and `BLOB_STORE_ID`); completion callbacks are verified with `BLOB_WEBHOOK_PUBLIC_KEY`. No read-write Blob token is required. Locally, link this project with the Vercel CLI and pull the Preview variables into the separate ignored file `server/.env.vercel.local` (for example, run `vercel env pull server/.env.vercel.local --environment=preview` from the linked project root); the Express entry point loads it after `server/.env` without replacing existing values. Confirm the pulled environment provides the OIDC token, Blob store ID, and webhook public key. Local completion verification and cleanup also require a public HTTPS tunnel forwarding to the local API and `VERCEL_BLOB_CALLBACK_URL` set to the tunnel origin. The callback URL is the tunnel origin plus `/api/pizzas/images/upload`; Vercel deployments use their Preview or Production hostname with that same API path. Never put these credentials in frontend variables or share them.
 
 ## Scheduled jobs
 

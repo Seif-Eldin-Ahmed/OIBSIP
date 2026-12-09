@@ -6,6 +6,8 @@ const {
   getPizzaById,
   updatePizza,
   deletePizza,
+  authorizePizzaImageUpload,
+  uploadPizzaImage,
 } = require("../controllers/pizzaController");
 
 const {
@@ -20,6 +22,7 @@ router.get("/", getAllPizzas);
 router.get("/:id", getPizzaById);
 
 // Admin-only routes
+router.post("/images/upload", authorizePizzaImageUpload, uploadPizzaImage);
 router.post("/", protect, restrictTo("admin", "demoAdmin"), createPizza);
 router.patch(
   "/:id",

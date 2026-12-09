@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react'
-import { apiRequest } from '../services/api.js'
+import { useEffect, useRef, useState } from 'react'
+import { apiBaseUrl, apiRequest, getAuthorizationHeaders } from '../services/api.js'
+import { uploadPresigned } from '@vercel/blob/client'
 import { EmptyState, Loading, Notice, PageHeading, Price } from '../components/components.jsx'
 import { PizzaImage } from '../components/pizza-image.jsx'
 import { isValidPizzaImage } from '../utils/pizza-image-validation.js'
+import { createPizzaImagePath, inspectPizzaImageFile } from '../utils/pizza-image-file.js'
 
 const emptyPizza = { name: '', description: '', basePrice: '', image: '', isAvailable: true }
 const emptyTopping = { name: '', category: 'vegetable', description: '', price: '0', stock: '0', lowStockThreshold: '20', isAvailable: true }
@@ -16,7 +18,93 @@ export function AdminPizzasPage() {
   return <><PageHeading eyebrow="RESTAURANT TOOLS · ADMIN" title="Manage pizzas." copy="Create, update or remove items from the customer menu." action={<button className="primary-action" onClick={() => { setCreating(true); setEditing(null); setError('') }}>+ Add a pizza</button>} />{error && <Notice tone="error">{error}</Notice>}{success && <Notice tone="success">{success}</Notice>}{(creating || editing) && <PizzaForm key={editing?._id || 'new-pizza'} pizza={editing || emptyPizza} editing={Boolean(editing)} onSubmit={savePizza} onCancel={() => { setCreating(false); setEditing(null) }} />}{loading ? <Loading label="Loading menu items…" /> : pizzas.length ? <div className="admin-product-grid">{pizzas.map((pizza) => <article className="admin-product-card" key={pizza._id}><PizzaImage className="admin-product-image" src={pizza.image} alt={`${pizza.name} pizza`} /><div className="admin-product-content"><span className={`availability-label ${pizza.isAvailable ? 'available' : 'unavailable'}`}>{pizza.isAvailable ? 'AVAILABLE' : 'UNAVAILABLE'}</span><h2>{pizza.name}</h2><p>{pizza.description}</p><div className="admin-product-bottom"><b><Price value={pizza.basePrice} /> <small>BASE</small></b><div><button onClick={() => { setEditing(pizza); setCreating(false); setError('') }}>Edit</button><button className="danger-text" onClick={() => deletePizza(pizza)}>Delete</button></div></div></div></article>)}</div> : !error ? <EmptyState title="No menu items yet." copy="Add a pizza to make it available in the catalog." /> : null}</>
 }
 
-function PizzaForm({ pizza, editing, onSubmit, onCancel }) { return <form className="admin-edit-form" onSubmit={onSubmit}><div className="form-heading"><div><span className="eyebrow">{editing ? 'EDIT MENU ITEM' : 'NEW MENU ITEM'}</span><h2>{editing ? pizza.name : 'Add a pizza'}</h2></div><button type="button" className="quiet-button" onClick={onCancel}>Close</button></div><div className="form-grid"><label>Pizza name<input name="name" required minLength="3" maxLength="50" defaultValue={pizza.name} /></label><label>Base price (EGP)<input name="basePrice" type="number" min="0.01" step="0.01" required defaultValue={pizza.basePrice} /></label><label className="full-span">Description<textarea name="description" minLength="10" maxLength="300" required defaultValue={pizza.description} /></label><label className="full-span">Image URL or local path<input name="image" type="text" required defaultValue={pizza.image} placeholder="/images/pizzas/margherita.webp or https://..." /></label><label className="checkbox-line"><input type="checkbox" name="isAvailable" defaultChecked={pizza.isAvailable} /> Available in catalog</label></div><div className="form-actions"><button type="button" className="quiet-button" onClick={onCancel}>Cancel</button><button className="primary-action">{editing ? 'Save changes' : 'Create pizza'} ↗</button></div></form> }
+function PizzaForm({ pizza, editing, onSubmit, onCancel }) {
+  const [image, setImage] = useState(pizza.image || '')
+  const [preview, setPreview] = useState(pizza.image || '')
+  const [previewUrl, setPreviewUrl] = useState('')
+  const [uploading, setUploading] = useState(false)
+  const [progress, setProgress] = useState(0)
+  const [uploadError, setUploadError] = useState('')
+  const [selectedFile, setSelectedFile] = useState(false)
+  const uploadRef = useRef(null)
+  const previewUrlRef = useRef('')
+
+  useEffect(() => () => {
+    uploadRef.current?.abort()
+    if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current)
+  }, [])
+
+  const chooseImage = async (event) => {
+    const file = event.currentTarget.files?.[0]
+    event.currentTarget.value = ''
+    if (!file) return
+    uploadRef.current?.abort()
+    if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current)
+    const localPreview = URL.createObjectURL(file)
+    previewUrlRef.current = localPreview
+    setPreviewUrl(localPreview)
+    setPreview(localPreview)
+    setSelectedFile(true)
+    setUploadError('')
+    setProgress(0)
+    setUploading(true)
+
+    const controller = new AbortController()
+    uploadRef.current = controller
+    try {
+      const detected = await inspectPizzaImageFile(file)
+      const pathname = createPizzaImagePath(detected.extension)
+      const blob = await uploadPresigned(pathname, file, {
+        access: 'public',
+        contentType: detected.contentType,
+        handleUploadUrl: `${apiBaseUrl}/pizzas/images/upload`,
+        headers: await getAuthorizationHeaders(),
+        abortSignal: controller.signal,
+        onUploadProgress: ({ percentage }) => setProgress(Math.round(percentage)),
+      })
+      if (controller.signal.aborted) return
+      setImage(blob.url)
+      setPreview(blob.url)
+      setPreviewUrl('')
+      URL.revokeObjectURL(localPreview)
+      previewUrlRef.current = ''
+      setSelectedFile(false)
+    } catch (cause) {
+      if (!controller.signal.aborted) {
+        setUploadError(cause.message || 'Image upload failed. Choose the image again and retry.')
+      }
+    } finally {
+      if (!controller.signal.aborted) setUploading(false)
+    }
+  }
+
+  const submit = (event) => {
+    if (uploading || (selectedFile && uploadError) || !image) {
+      event.preventDefault()
+      if (!uploading && !image) setUploadError('Choose and upload a pizza image before saving.')
+      return
+    }
+    onSubmit(event)
+  }
+
+  return <form className="admin-edit-form" onSubmit={submit}>
+    <div className="form-heading"><div><span className="eyebrow">{editing ? 'EDIT MENU ITEM' : 'NEW MENU ITEM'}</span><h2>{editing ? pizza.name : 'Add a pizza'}</h2></div><button type="button" className="quiet-button" onClick={onCancel}>Close</button></div>
+    <div className="form-grid">
+      <label>Pizza name<input name="name" required minLength="3" maxLength="50" defaultValue={pizza.name} /></label>
+      <label>Base price (EGP)<input name="basePrice" type="number" min="0.01" step="0.01" required defaultValue={pizza.basePrice} /></label>
+      <label className="full-span">Description<textarea name="description" minLength="10" maxLength="300" required defaultValue={pizza.description} /></label>
+      <div className="pizza-image-upload full-span">
+        <label>Pizza image<input type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" onChange={chooseImage} /></label>
+        <input type="hidden" name="image" value={image} />
+        {preview && <div className="pizza-upload-preview">{previewUrl ? <img src={previewUrl} alt="Selected pizza preview" /> : <PizzaImage src={preview} alt={`${pizza.name || 'Pizza'} preview`} />}</div>}
+        {uploading && <div className="pizza-upload-progress" role="status">Uploading image… {progress}%<progress value={progress} max="100" /></div>}
+        {uploadError && <p className="pizza-upload-error" role="alert">{uploadError}</p>}
+      </div>
+      <label className="checkbox-line"><input type="checkbox" name="isAvailable" defaultChecked={pizza.isAvailable} /> Available in catalog</label>
+    </div>
+    <div className="form-actions"><button type="button" className="quiet-button" onClick={onCancel}>Cancel</button><button className="primary-action" disabled={uploading || (selectedFile && Boolean(uploadError)) || !image}>{uploading ? 'Uploading image…' : editing ? 'Save changes' : 'Create pizza'} ↗</button></div>
+  </form>
+}
 
 export function AdminInventoryPage() {
   const [filters, setFilters] = useState({ category: '', lowStock: false, page: 1 }); const [items, setItems] = useState([]); const [pagination, setPagination] = useState(null); const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const [refresh, setRefresh] = useState(0)

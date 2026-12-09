@@ -8,8 +8,7 @@ function configureLocalDns({
 } = {}) {
   if (
     !isLocalStartup ||
-    env.NODE_ENV === "production" ||
-    Object.hasOwn(env, "VERCEL")
+    env.NODE_ENV === "production"
   ) {
     return false;
   }

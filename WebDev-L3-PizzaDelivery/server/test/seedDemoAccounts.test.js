@@ -4,12 +4,14 @@ const { EventEmitter } = require("node:events");
 const bcrypt = require("bcryptjs");
 const mongoose = require("mongoose");
 const User = require("../models/User");
+const configureLocalDns = require("../config/localDns");
 const {
   ACCOUNT_DEFINITIONS,
   REQUIRED_DATABASE,
   assertExpectedCluster,
   readHidden,
   validatePassword,
+  main,
   seedDemoAccounts,
 } = require("../seed/seedDemoAccounts");
 
@@ -35,6 +37,8 @@ function makeHarness(t, {
   existingUsers = [],
   failOnEmail = null,
   connectFailure = null,
+  initializeIndexesFailure = null,
+  startSessionFailure = null,
 } = {}) {
   const inserted = [];
   const attempted = [];
@@ -65,7 +69,10 @@ function makeHarness(t, {
         topology: { description: { servers: new Map([["node.production-cluster.example.net:27017", {}]]) } },
       },
     },
-    async startSession() { return session; },
+    async startSession() {
+      if (startSessionFailure) throw startSessionFailure;
+      return session;
+    },
     async disconnect() { disconnected++; this.connection.readyState = 0; },
   };
 
@@ -107,7 +114,10 @@ function makeHarness(t, {
     get disconnected() { return disconnected; },
     get writesBeforeTransaction() { return writesBeforeTransaction; },
     initializeIndexesCalls: 0,
-    initializeIndexes: async () => { harness.initializeIndexesCalls++; },
+    initializeIndexes: async () => {
+      harness.initializeIndexesCalls++;
+      if (initializeIndexesFailure) throw initializeIndexesFailure;
+    },
     connect: async (options) => {
       assert.deepEqual(options, { deferInitialization: true });
       if (connectFailure) throw connectFailure;
@@ -127,12 +137,95 @@ function makeLogger() {
   };
 }
 
+function diagnosticLine(logger) {
+  return logger.lines.find((line) => line.startsWith("Demo account seed failure:"));
+}
+
 function makeTerminal() {
   return {
     input: { isTTY: true, setRawMode() {} },
     output: { isTTY: true, write() {} },
   };
 }
+
+test("manual seed startup loads env and configures local DNS before the MongoDB connection attempt", async (t) => {
+  const events = [];
+  const env = {};
+  let dnsConfigured = false;
+  const harness = makeHarness(t);
+  await main({
+    loadEnvironment() {
+      events.push("environment loaded");
+      env.LOCAL_DNS_SERVERS = "192.0.2.53";
+    },
+    configureDns(options) {
+      assert.deepEqual(options, { isLocalStartup: true });
+      events.push("DNS configuration started");
+      const applied = configureLocalDns({
+        ...options,
+        env,
+        resolver: {
+          setServers() {
+            dnsConfigured = true;
+            events.push("DNS configured");
+          },
+        },
+      });
+      assert.equal(applied, true);
+    },
+    async runSeed() {
+      events.push("seed started");
+      await seedDemoAccounts({
+        mongoose: harness.mongooseMock,
+        User,
+        connect: async (options) => {
+          assert.equal(dnsConfigured, true);
+          events.push("MongoDB connection attempt");
+          return harness.connect(options);
+        },
+        databaseUri: harness.databaseUri,
+        expectedClusterHost: EXPECTED_CLUSTER_HOST,
+        initializeIndexes: harness.initializeIndexes,
+        promptPasswords: async () => [...PASSWORDS],
+        logger: makeLogger(),
+        ...makeTerminal(),
+      });
+    },
+  });
+
+  assert.deepEqual(events, [
+    "environment loaded",
+    "DNS configuration started",
+    "DNS configured",
+    "seed started",
+    "MongoDB connection attempt",
+  ]);
+});
+
+test("manual seed startup preserves production DNS safeguards and supports Vercel-pulled local settings", async () => {
+  for (const { env, expectedCalls } of [
+    { env: { NODE_ENV: "production", LOCAL_DNS_SERVERS: "192.0.2.53" }, expectedCalls: 0 },
+    { env: { VERCEL: "1", LOCAL_DNS_SERVERS: "192.0.2.53" }, expectedCalls: 1 },
+  ]) {
+    let setServersCalls = 0;
+    let seedCalled = false;
+    await main({
+      loadEnvironment() {},
+      configureDns(options) {
+        assert.deepEqual(options, { isLocalStartup: true });
+        const applied = configureLocalDns({
+          ...options,
+          env,
+          resolver: { setServers() { setServersCalls++; } },
+        });
+        assert.equal(applied, expectedCalls === 1);
+      },
+      async runSeed() { seedCalled = true; },
+    });
+    assert.equal(setServersCalls, expectedCalls);
+    assert.equal(seedCalled, true);
+  }
+});
 
 test("fixed account definitions have the required names, emails, roles, and verification state", () => {
   assert.deepEqual(ACCOUNT_DEFINITIONS, [
@@ -232,11 +325,13 @@ test("an existing email aborts both creates and does not change the existing use
   assert.deepEqual(logger.lines, [
     "Customer Demo (customer): failed; transaction aborted",
     "Admin Demo (demoAdmin): already-exists; no changes made",
+    "Demo account seed failure: phase=Transaction execution; category=seed_guard; code=EMAIL_COLLISION; error=SeedAbortError",
   ]);
 });
 
 test("wrong database name aborts before session creation or writes", async (t) => {
   const harness = makeHarness(t, { databaseName: "another_database" });
+  const logger = makeLogger();
   let startSessionCalls = 0;
   harness.mongooseMock.startSession = async () => { startSessionCalls++; return harness.session; };
 
@@ -248,7 +343,7 @@ test("wrong database name aborts before session creation or writes", async (t) =
     expectedClusterHost: EXPECTED_CLUSTER_HOST,
     initializeIndexes: harness.initializeIndexes,
     promptPasswords: async () => [...PASSWORDS],
-    logger: makeLogger(),
+    logger,
     ...makeTerminal(),
   }), (error) => error.code === "WRONG_DATABASE");
 
@@ -257,10 +352,12 @@ test("wrong database name aborts before session creation or writes", async (t) =
   assert.equal(harness.attempted.length, 0);
   assert.equal(harness.inserted.length, 0);
   assert.equal(harness.disconnected, 1);
+  assert.match(diagnosticLine(logger), /phase=Database name verification; category=seed_guard; code=WRONG_DATABASE; error=SeedAbortError/);
 });
 
 test("wrong cluster aborts before collection/index initialization and account writes", async (t) => {
   const harness = makeHarness(t);
+  const logger = makeLogger();
   await assert.rejects(seedDemoAccounts({
     mongoose: harness.mongooseMock,
     User,
@@ -269,7 +366,7 @@ test("wrong cluster aborts before collection/index initialization and account wr
     expectedClusterHost: "different-cluster.example.net",
     initializeIndexes: harness.initializeIndexes,
     promptPasswords: async () => [...PASSWORDS],
-    logger: makeLogger(),
+    logger,
     ...makeTerminal(),
   }), (error) => error.code === "WRONG_CLUSTER");
 
@@ -277,6 +374,77 @@ test("wrong cluster aborts before collection/index initialization and account wr
   assert.equal(harness.transactionCalls, 0);
   assert.equal(harness.attempted.length, 0);
   assert.equal(harness.disconnected, 1);
+  assert.match(diagnosticLine(logger), /phase=Cluster identity verification; category=seed_guard; code=WRONG_CLUSTER; error=SeedAbortError/);
+});
+
+test("password validation failures after the prompts report that phase", async (t) => {
+  const harness = makeHarness(t);
+  const logger = makeLogger();
+  await assert.rejects(seedDemoAccounts({
+    mongoose: harness.mongooseMock,
+    User,
+    connect: harness.connect,
+    databaseUri: harness.databaseUri,
+    expectedClusterHost: EXPECTED_CLUSTER_HOST,
+    initializeIndexes: harness.initializeIndexes,
+    promptPasswords: async () => [PASSWORDS[0], PASSWORDS[0]],
+    logger,
+    ...makeTerminal(),
+  }), (error) => error.code === "PASSWORDS_MUST_DIFFER");
+
+  assert.match(diagnosticLine(logger), /phase=Password validation; category=seed_guard; code=PASSWORDS_MUST_DIFFER; error=SeedAbortError/);
+  assert.equal(harness.initializeIndexesCalls, 0);
+  assert.equal(harness.disconnected, 0);
+});
+
+test("collection/index initialization failures report a safe diagnostic only", async (t) => {
+  const marker = "raw index failure message with password and mongodb://user:pass@example.invalid/db";
+  const indexError = new Error(marker);
+  indexError.code = PASSWORDS[0];
+  const harness = makeHarness(t, { initializeIndexesFailure: indexError });
+  const logger = makeLogger();
+
+  await assert.rejects(seedDemoAccounts({
+    mongoose: harness.mongooseMock,
+    User,
+    connect: harness.connect,
+    databaseUri: harness.databaseUri,
+    expectedClusterHost: EXPECTED_CLUSTER_HOST,
+    initializeIndexes: harness.initializeIndexes,
+    promptPasswords: async () => [...PASSWORDS],
+    logger,
+    ...makeTerminal(),
+  }), (error) => error.code === "SEED_FAILED");
+
+  assert.match(diagnosticLine(logger), /phase=Collection and index initialization; category=unexpected_error; code=UNCLASSIFIED; error=Error/);
+  const output = logger.lines.join("\n");
+  assert.equal(output.includes(marker), false);
+  assert.equal(output.includes("mongodb://user:pass@example.invalid/db"), false);
+  assert.equal(output.includes("raw index failure message"), false);
+  for (const password of PASSWORDS) assert.equal(output.includes(password), false);
+  assert.equal(harness.transactionCalls, 0);
+  assert.equal(harness.disconnected, 1);
+});
+
+test("session startup failures are distinguished from transaction failures", async (t) => {
+  const harness = makeHarness(t, { startSessionFailure: new Error("raw session startup failure") });
+  const logger = makeLogger();
+
+  await assert.rejects(seedDemoAccounts({
+    mongoose: harness.mongooseMock,
+    User,
+    connect: harness.connect,
+    databaseUri: harness.databaseUri,
+    expectedClusterHost: EXPECTED_CLUSTER_HOST,
+    initializeIndexes: harness.initializeIndexes,
+    promptPasswords: async () => [...PASSWORDS],
+    logger,
+    ...makeTerminal(),
+  }), (error) => error.code === "SEED_FAILED");
+
+  assert.match(diagnosticLine(logger), /phase=MongoDB session startup; category=unexpected_error; code=UNCLASSIFIED; error=Error/);
+  assert.equal(logger.lines.join("\n").includes("raw session startup failure"), false);
+  assert.equal(harness.transactionCalls, 0);
 });
 
 test("missing expected cluster identity aborts before connecting or initializing indexes", async (t) => {
@@ -340,7 +508,8 @@ test("transaction abort leaves neither account when the second save fails", asyn
   assert.deepEqual(harness.attempted, ACCOUNT_DEFINITIONS.map(({ email }) => email));
   assert.equal(harness.inserted.length, 0);
   assert.equal(harness.sessionEnded, 1);
-  assert.ok(logger.lines.every((line) => line.endsWith("failed; transaction aborted")));
+  assert.ok(logger.lines.slice(0, 2).every((line) => line.endsWith("failed; transaction aborted")));
+  assert.match(diagnosticLine(logger), /phase=Transaction execution; category=unexpected_error; code=UNCLASSIFIED; error=Error/);
 });
 
 test("seed output never includes passwords or underlying model errors", async (t) => {
@@ -363,6 +532,7 @@ test("seed output never includes passwords or underlying model errors", async (t
   const output = logger.lines.join("\n");
   for (const secret of PASSWORDS) assert.equal(output.includes(secret), false);
   assert.equal(output.includes("mock failure includes sensitive marker"), false);
+  assert.match(diagnosticLine(logger), /phase=Transaction execution; category=unexpected_error; code=UNCLASSIFIED; error=Error/);
   assert.deepEqual(passwords, ["", ""]);
 });
 
@@ -393,6 +563,8 @@ test("connection failures cannot print the URI through the existing helper's err
   assert.deepEqual(consoleErrors, []);
   assert.equal(logger.lines.some((line) => line.includes(uri)), false);
   assert.equal(logger.lines.some((line) => line.includes("test-password")), false);
+  assert.match(diagnosticLine(logger), /phase=MongoDB connection; category=unexpected_error; code=UNCLASSIFIED; error=Error/);
+  assert.equal(logger.lines.some((line) => line.includes("MongoDB connection failed:")), false);
   assert.equal(harness.disconnected, 1);
 });
 

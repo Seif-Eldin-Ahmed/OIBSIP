@@ -1,4 +1,5 @@
 const mongoose = require("mongoose");
+const { normalizePhoneNumber } = require("../utils/phoneNumber");
 
 // Helper function to round prices to 2 decimal places
 function roundMoney(value) {
@@ -243,6 +244,10 @@ const deliveryAddressSchema = new mongoose.Schema(
       type: String,
       required: [true, "Phone number is required"],
       trim: true,
+      validate: {
+        validator: (value) => normalizePhoneNumber(value) !== null,
+        message: "Enter a valid phone number (7 to 15 digits, with optional + and spaces or hyphens).",
+      },
     },
 
     street: {

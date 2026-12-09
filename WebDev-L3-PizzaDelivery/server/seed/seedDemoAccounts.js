@@ -1,10 +1,59 @@
 const { StringDecoder } = require("node:string_decoder");
 const mongoose = require("mongoose");
 const connectDB = require("../config/db");
+const configureLocalDns = require("../config/localDns");
 const User = require("../models/User");
 const PaymentWebhookEvent = require("../models/PaymentWebhookEvent");
 
 const REQUIRED_DATABASE = "pizza_delivery";
+const SAFE_SEED_ERROR_CODES = new Set([
+  "INTERACTIVE_TERMINAL_REQUIRED",
+  "INVALID_DATABASE_URI",
+  "WRONG_DATABASE",
+  "EXPECTED_CLUSTER_REQUIRED",
+  "FRESH_CONNECTION_REQUIRED",
+  "INVALID_PASSWORD_INPUT",
+  "PASSWORDS_MUST_DIFFER",
+  "CLUSTER_IDENTITY_UNVERIFIED",
+  "WRONG_CLUSTER",
+  "EMAIL_COLLISION",
+]);
+const SAFE_ERROR_CLASSES = new Set([
+  "AssertionError",
+  "Error",
+  "MongoAPIError",
+  "MongoNetworkError",
+  "MongoNetworkTimeoutError",
+  "MongoNotConnectedError",
+  "MongoParseError",
+  "MongoPoolClosedError",
+  "MongoRuntimeError",
+  "MongoServerError",
+  "MongoServerSelectionError",
+  "MongooseServerSelectionError",
+  "MongoTopologyClosedError",
+  "MongooseError",
+  "RangeError",
+  "SeedAbortError",
+  "SyntaxError",
+  "TypeError",
+]);
+const SAFE_EXTERNAL_ERROR_CODES = new Set([
+  "EACCES",
+  "EAI_AGAIN",
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "EHOSTUNREACH",
+  "EPIPE",
+  "ETIMEDOUT",
+  "ERR_ASSERTION",
+  "ERR_INVALID_ARG_TYPE",
+  "ERR_INVALID_URL",
+  "ERR_OUT_OF_RANGE",
+  "ENETUNREACH",
+  "ENOENT",
+  "ENOTFOUND",
+]);
 const ACCOUNT_DEFINITIONS = Object.freeze([
   Object.freeze({
     name: "Customer Demo",
@@ -27,6 +76,26 @@ class SeedAbortError extends Error {
     this.code = code;
     this.collisions = collisions;
   }
+}
+
+function safeFailureDiagnostic(phase, error) {
+  let category = "unexpected_error";
+  let code = "UNCLASSIFIED";
+  if (error instanceof SeedAbortError) {
+    category = "seed_guard";
+    code = SAFE_SEED_ERROR_CODES.has(error.code) ? error.code : "UNKNOWN_SEED_GUARD";
+  } else if (Number.isSafeInteger(error?.code)) {
+    category = "coded_error";
+    code = `NUMBER_${error.code}`;
+  } else if (typeof error?.code === "string" && SAFE_EXTERNAL_ERROR_CODES.has(error.code)) {
+    category = "coded_error";
+    code = error.code;
+  }
+
+  const errorClass = SAFE_ERROR_CLASSES.has(error?.constructor?.name)
+    ? error.constructor.name
+    : "OtherError";
+  return `Demo account seed failure: phase=${phase}; category=${category}; code=${code}; error=${errorClass}`;
 }
 
 function normalizeEmail(email) {
@@ -252,6 +321,7 @@ async function seedDemoAccounts({
   let transactionStarted = false;
   let transactionCallbackFinished = false;
   let transactionCommitted = false;
+  let phase = "Preflight checks";
 
   try {
     if (!input.isTTY || !output.isTTY || typeof input.setRawMode !== "function") {
@@ -265,6 +335,7 @@ async function seedDemoAccounts({
       throw new SeedAbortError("FRESH_CONNECTION_REQUIRED");
     }
 
+    phase = "Password validation";
     passwords = await getPasswords(UserModel, { input, output });
     if (!Array.isArray(passwords) || passwords.length !== ACCOUNT_DEFINITIONS.length) {
       throw new SeedAbortError("INVALID_PASSWORD_INPUT");
@@ -278,17 +349,23 @@ async function seedDemoAccounts({
       throw new SeedAbortError("PASSWORDS_MUST_DIFFER");
     }
 
+    phase = "MongoDB connection";
     connectionAttempted = true;
     const connection = await connectWithoutSensitiveErrorOutput(() => connect({ deferInitialization: true }));
     connected = true;
+    phase = "Database name verification";
     if (connection?.name !== requiredDatabase) {
       throw new SeedAbortError("WRONG_DATABASE");
     }
+    phase = "Cluster identity verification";
     assertExpectedCluster(connection, expectedClusterHost);
+    phase = "Collection and index initialization";
     await initializeIndexes();
 
+    phase = "MongoDB session startup";
     const session = await mongooseInstance.startSession();
     try {
+      phase = "Transaction execution";
       transactionStarted = true;
       await session.withTransaction(async () => {
         const emails = ACCOUNT_DEFINITIONS.map(({ email }) => normalizeEmail(email));
@@ -342,6 +419,7 @@ async function seedDemoAccounts({
               : "failed; not created";
       logger.error(`${account.name} (${account.role}): ${status}`);
     }
+    logger.error(safeFailureDiagnostic(phase, error));
     throw new SeedAbortError(code, collisions);
   } finally {
     passwords.fill("");
@@ -355,9 +433,14 @@ async function seedDemoAccounts({
   }
 }
 
-async function main() {
-  require("dotenv").config();
-  await seedDemoAccounts();
+async function main({
+  loadEnvironment = () => require("dotenv").config(),
+  configureDns = configureLocalDns,
+  runSeed = seedDemoAccounts,
+} = {}) {
+  loadEnvironment();
+  configureDns({ isLocalStartup: true });
+  await runSeed();
 }
 
 if (require.main === module) {
@@ -377,5 +460,6 @@ module.exports = {
   initializeSeedIndexes,
   readHidden,
   promptForPasswords,
+  main,
   seedDemoAccounts,
 };

@@ -5,6 +5,7 @@ const PizzaSize = require("../models/PizzaSize");
 const Topping = require("../models/Topping");
 const Order = require("../models/Order");
 const AppError = require("../utils/AppError");
+const { normalizePhoneNumber } = require("../utils/phoneNumber");
 
 const {
   ORDER_STATUSES,
@@ -211,6 +212,12 @@ async function createOrder(req, res, next) {
         new AppError("Delivery address is required", 400),
       );
     }
+
+    const normalizedPhone = normalizePhoneNumber(deliveryAddress.phone);
+    if (!normalizedPhone) {
+      return next(new AppError("Enter a valid phone number (7 to 15 digits, with optional + and spaces or hyphens).", 400));
+    }
+    deliveryAddress.phone = normalizedPhone;
 
     for (const item of items) {
       if (
